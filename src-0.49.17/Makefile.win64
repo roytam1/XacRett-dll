@@ -175,6 +175,11 @@ OBJS = \
     $(OBJDIR)\GzTool_cpp.obj \
     $(OBJDIR)\HqxTool_cpp.obj \
     $(OBJDIR)\ImpTool_cpp.obj \
+    $(OBJDIR)\StuffItCodec_cpp.obj \
+    $(OBJDIR)\Sit13_cpp.obj \
+    $(OBJDIR)\SitTool_cpp.obj \
+    $(OBJDIR)\StuffIt_cpp.obj \
+    $(OBJDIR)\OpenArchive_OpenSit_cpp.obj \
     $(OBJDIR)\BrTool_cpp.obj \
     $(OBJDIR)\BrotliDecode_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenBr_cpp.obj \
@@ -583,6 +588,21 @@ $(OBJDIR)\HqxTool_cpp.obj : HqxTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\ImpTool_cpp.obj : ImpTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\StuffItCodec_cpp.obj : StuffItCodec.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\Sit13_cpp.obj : Sit13.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitTool_cpp.obj : SitTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\StuffIt_cpp.obj : StuffIt.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenSit_cpp.obj : OpenArchive\OpenSit.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\BrTool_cpp.obj : BrTool.cpp
@@ -1519,4 +1539,4 @@ vars :
 	@echo COMPATFLAG = $(COMPATFLAG)
 	@echo CFLAGS     = $(CFLAGS)
 	@echo UNRAR_CFLAGS = $(UNRAR_CFLAGS)
-	@echo objects    = 288
+	@echo objects    = 293

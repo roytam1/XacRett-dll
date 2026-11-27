@@ -4376,6 +4376,28 @@ Both table-compression steps are reproducible entirely from the tree:
   read only the pristine sources, never their own output, so they are safe
   to re-run.
 
+## StuffIt port (in progress)
+
+Clean-room C port of the LGPL-3.0 `newtua-stuffit` / `newtua-common`
+reference (never vendor those crates; they are XADMaster ports).  Classic
+`.sit` now works: `StuffIt.h/.cpp` (container), `Sit13.cpp` + generated
+data-only `Sit13Tables.h` (method 13), and shared primitives in
+`StuffItCodec.cpp` (RC4, RLE90, LZW, inline-tree Huffman, CRC-16/ARC,
+prefix codes).  `CSitTool`/`COpenSit` are type 88.  Resource forks are
+written as `<name>.rsrc`; classic encryption is unsupported by design
+(the key comes from an external Mac 'MKey' resource).
+
+Trap: `Sit13Tables.h` must declare `META_CODES` as `unsigned short` —
+several values exceed 255, and truncating them to `unsigned char` made
+every dynamic-table member fail with a CRC mismatch while static-table
+members still worked.
+
+Still to do: classic methods 5 (LZAH) and 15 (Arsenic), the StuffIt 5
+banner container (`sit5.rs`), and StuffItX (`sitx/`, 7 codecs + PPMd
+variant G + English dictionary).  Detailed maps for all three are in
+the 2026-11-28 subagent reports in the session history; the essential
+constants are also in `src-0.49.17/StuffIt/KI.README`.
+
 ## Static-table audit (2026-11-27)
 
 After the Brotli dictionary and UHARC tables were compressed, a full-tree

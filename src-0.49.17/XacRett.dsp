@@ -329,6 +329,26 @@ SOURCE=.\ImpTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\StuffItCodec.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\Sit13.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitTool.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\StuffIt.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenSit.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\BrTool.cpp
 # End Source File
 # Begin Source File

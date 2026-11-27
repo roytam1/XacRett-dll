@@ -292,7 +292,8 @@ typedef struct {
 #define ARCHIVETYPE_BR	85
 #define ARCHIVETYPE_TBR	86
 #define ARCHIVETYPE_CPIOBR	87
+#define ARCHIVETYPE_SIT	88
 
-#define NUM_ARCHIVETYPE		87
+#define NUM_ARCHIVETYPE		88
 
 #endif

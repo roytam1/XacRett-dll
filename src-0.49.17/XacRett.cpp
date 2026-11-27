@@ -167,10 +167,13 @@ using namespace std;   //こいつを入れないと使えません。
 #include "QuantumTool.h"
 #include "Is3Tool.h"
 #include "BrTool.h"
+#include "SitTool.h"
+#include "StuffIt.h"
 #include "BrotliDecode.h"
 #include "OpenArchive\OpenQuantum.h"
 #include "OpenArchive\OpenIs3.h"
 #include "OpenArchive\OpenBr.h"
+#include "OpenArchive\OpenSit.h"
 #include "OpenArchive\OpenDummy.h"//未対応用のダミー
 
 #ifndef _DEBUG
@@ -765,6 +768,10 @@ void DllSub(void)//ロードする
 
 	t=t->AddTail( new CBrTool );
 	o=o->AddTail( new COpenBr);
+	ArchiveListMap[t]=o;
+
+	t=t->AddTail( new CSitTool );
+	o=o->AddTail( new COpenSit);
 	ArchiveListMap[t]=o;
 
 	g_pToolList->Msg=RegisterWindowMessage(WM_ARCEXTRACT);
@@ -1403,6 +1410,8 @@ int ArcNameToNum(LPCSTR buffer )
 		return ARCHIVETYPE_TBR;
 	else if (lstrcmp(buffer,"Cpio+Brotli Extract")==0)
 		return ARCHIVETYPE_CPIOBR;
+	else if (lstrcmp(buffer,"StuffIt Extract")==0)
+		return ARCHIVETYPE_SIT;
 	else
 		return ARCHIVETYPE_UNKNOWN ;
 }
