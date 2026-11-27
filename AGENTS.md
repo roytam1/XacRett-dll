@@ -4376,6 +4376,21 @@ Both table-compression steps are reproducible entirely from the tree:
   read only the pristine sources, never their own output, so they are safe
   to re-run.
 
+## Static-table audit (2026-11-27)
+
+After the Brotli dictionary and UHARC tables were compressed, a full-tree
+scan of every `.c`/`.cpp`/`.h`/`.inc` found **no other large table worth
+compressing**.  Only two arrays >= 4 KB remain and both are our own
+compressed blobs.  The biggest genuine tables are Brotli's `kCmdLut`
+(704 x 8 B = 5.6 KB), zlib's slice-by-4 CRC braid tables (~9 KB total,
+performance-critical), zlib's `lenfix` (6 KB) and SQX's Blowfish `SOURCE_S`
+(4 KB); everything else is a 256-entry CRC/S-box/JIS table (~1 KB).  All
+132 remaining initialisers together are only ~88 KB of source bytes, many
+duplicated across listing/extraction TUs and some discarded by `/OPT:REF`
+(e.g. the W=8 braid tables in `zlib/crc32.h` are not compiled on x86).
+Do not repeat this optimisation for them - the saving would be a few KB at
+the cost of another runtime inflate and more state.
+
 ## Pre-commit checklist
 
 1. Byte-diff audit clean (no SJIS churn).
