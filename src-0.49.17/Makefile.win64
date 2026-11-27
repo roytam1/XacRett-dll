@@ -177,6 +177,9 @@ OBJS = \
     $(OBJDIR)\ImpTool_cpp.obj \
     $(OBJDIR)\StuffItCodec_cpp.obj \
     $(OBJDIR)\Sit13_cpp.obj \
+    $(OBJDIR)\Sit5Tool_cpp.obj \
+    $(OBJDIR)\Sit5Decode_cpp.obj \
+    $(OBJDIR)\OpenArchive_OpenSit5_cpp.obj \
     $(OBJDIR)\SitTool_cpp.obj \
     $(OBJDIR)\StuffIt_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenSit_cpp.obj \
@@ -594,6 +597,15 @@ $(OBJDIR)\StuffItCodec_cpp.obj : StuffItCodec.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\Sit13_cpp.obj : Sit13.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\Sit5Tool_cpp.obj : Sit5Tool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\Sit5Decode_cpp.obj : Sit5Decode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenSit5_cpp.obj : OpenArchive\OpenSit5.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\SitTool_cpp.obj : SitTool.cpp
@@ -1539,4 +1551,4 @@ vars :
 	@echo COMPATFLAG = $(COMPATFLAG)
 	@echo CFLAGS     = $(CFLAGS)
 	@echo UNRAR_CFLAGS = $(UNRAR_CFLAGS)
-	@echo objects    = 293
+	@echo objects    = 296

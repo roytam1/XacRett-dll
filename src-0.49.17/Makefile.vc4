@@ -100,6 +100,9 @@ OBJS = \
     $(OBJDIR)\QuantumTool.obj \
     $(OBJDIR)\StuffItCodec.obj \
     $(OBJDIR)\Sit13.obj \
+    $(OBJDIR)\Sit5Tool.obj \
+    $(OBJDIR)\Sit5Decode.obj \
+    $(OBJDIR)\OpenArchive_OpenSit5.obj \
     $(OBJDIR)\SitTool.obj \
     $(OBJDIR)\StuffIt.obj \
     $(OBJDIR)\OpenArchive_OpenSit.obj \
@@ -507,6 +510,15 @@ $(OBJDIR)\StuffItCodec.obj : StuffItCodec.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\Sit13.obj : Sit13.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\Sit5Tool.obj : Sit5Tool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\Sit5Decode.obj : Sit5Decode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenSit5.obj : OpenArchive\OpenSit5.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\SitTool.obj : SitTool.cpp

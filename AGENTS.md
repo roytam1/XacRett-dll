@@ -4392,8 +4392,17 @@ several values exceed 255, and truncating them to `unsigned char` made
 every dynamic-table member fail with a CRC mismatch while static-table
 members still worked.
 
-Still to do: classic methods 5 (LZAH) and 15 (Arsenic), the StuffIt 5
-banner container (`sit5.rs`), and StuffItX (`sitx/`, 7 codecs + PPMd
+The StuffIt 5 banner container is in too (`Sit5Decode.cpp`, type 89):
+100-byte banner, optional blocks, offset-linked tree, both forks, SFX
+stub, RC4+MD5 password check.  It parses `Canfield.sit` and all 18
+banner fixtures; store members extract byte-exact, but nearly every
+real member is method 15 so full extraction still needs Arsenic.
+Traps: heap-allocate the directory table (2 MB stack overflow), skip
+phantom directories before the second-block parse, `headersize` excludes
+the second block, and exclude the format string's NUL in the banner
+compare.
+
+Still to do: classic methods 5 (LZAH) and 15 (Arsenic) and StuffItX (`sitx/`, 7 codecs + PPMd
 variant G + English dictionary).  Detailed maps for all three are in
 the 2026-11-28 subagent reports in the session history; the essential
 constants are also in `src-0.49.17/StuffIt/KI.README`.

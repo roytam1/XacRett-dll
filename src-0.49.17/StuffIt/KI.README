@@ -19,9 +19,24 @@ Currently implemented
 - RC4 and MD5 primitives are shared; classic encryption is deliberately
   unsupported (the key lives in an external 'MKey' Mac resource).
 
-Not implemented yet: classic methods 5 (LZAH) and 15 (Arsenic), the
-StuffIt 5 banner container, and StuffItX.  Their reference maps are in
-AGENTS.md.
+The StuffIt 5 banner container is also implemented (`Sit5Decode.cpp`,
+`Sit5Tool.cpp`, `COpenSit5`, type 89): 100-byte banner with four wildcard
+year digits, optional header blocks, offset-linked directory tree, both
+forks, SFX stub stripping, and RC4+MD5 password checking.  Parsing is
+verified on `Canfield.sit` and all 18 banner fixtures; store-method
+members extract byte-exact.  Almost every real member uses method 15,
+so full extraction still needs Arsenic.
+
+Not implemented yet: classic methods 5 (LZAH) and 15 (Arsenic) and
+StuffItX.  Their reference maps are in AGENTS.md.
+
+Traps found: the directory-offset table must be heap-allocated (8192 x
+MAX_PATH on the stack overflows); a phantom directory
+(`datalength == 0xFFFFFFFF`) has no second header block and must be
+skipped before the 22-byte-filler check; `headersize` does NOT include
+the second header block, so the next entry starts after that block, not
+at `offset + headersize`; and the banner comparison must exclude the
+NUL terminator of the format string.
 
 Fixtures: `fixtures/stuffit/` holds CC0 archives made with registered
 StuffIt 4.5/6.5/7 (Stephan Sokolow's stuffit-test-files).  The two

@@ -337,6 +337,18 @@ SOURCE=.\Sit13.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\Sit5Tool.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\Sit5Decode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenSit5.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\SitTool.cpp
 # End Source File
 # Begin Source File
