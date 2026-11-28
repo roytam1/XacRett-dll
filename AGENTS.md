@@ -4402,7 +4402,15 @@ phantom directories before the second-block parse, `headersize` excludes
 the second block, and exclude the format string's NUL in the banner
 compare.
 
-Still to do: classic methods 5 (LZAH) and 15 (Arsenic) and StuffItX (`sitx/`, 7 codecs + PPMd
+Method 15 (Arsenic) is in (`Sit15.cpp`, `Sit15Tables.h`): carry-less
+26-bit arithmetic coder, adaptive models, bijective zero-RLE selectors,
+MTF, inverse BWT, final RLE, XOR randomization and the internal CRC32
+(read but not verified).  `Canfield.sit` extracts both members byte-exact
+and 13/18 StuffIt 5 banner fixtures pass; the other five are the password
+ones, which the harness cannot drive (`dlltest_noj.c` ignores `-p`).
+Classic fixtures remain 2/3 by the same harness limitation.
+
+Still to do: classic method 5 (LZAH) and StuffItX (`sitx/`, 7 codecs + PPMd
 variant G + English dictionary).  Detailed maps for all three are in
 the 2026-11-28 subagent reports in the session history; the essential
 constants are also in `src-0.49.17/StuffIt/KI.README`.

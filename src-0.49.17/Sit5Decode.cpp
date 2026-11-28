@@ -96,8 +96,6 @@ bool Sit5Open( const char *fname, Sit5Archive *arc, const char *password )
 	arc->entries = (Sit5Entry*)new BYTE[SIT5_MAX_ENTRIES*sizeof(Sit5Entry)];
 	memset( arc->entries, 0, SIT5_MAX_ENTRIES*sizeof(Sit5Entry) );
 	dirs = (struct Sit5Dir*)new BYTE[SIT5_MAX_ENTRIES*sizeof(struct Sit5Dir)];
-
-	
 	if( !s5_banner( arc->img ) )
 	{
 		// SFX: MZ with a fixed signature at 4100, fixed-size stub
@@ -158,7 +156,10 @@ bool Sit5Open( const char *fname, Sit5Archive *arc, const char *password )
 				BYTE ak[5], chk[5];
 				s5_md5_5( (const BYTE*)password, (DWORD)strlen(password), ak );
 				s5_md5_5( ak, 5, chk );
-				if( memcmp( chk, arc->img+pos, 5 )!=0) goto fail;
+				if( memcmp( chk, arc->img+pos, 5 )!=0)
+				{
+					goto fail;
+				}
 				memcpy( arc->archivekey, ak, 5 );
 			}
 			pos += 5;
@@ -222,10 +223,10 @@ bool Sit5Open( const char *fname, Sit5Archive *arc, const char *password )
 				else lstrcpyn( full, name, MAX_PATH );
 			}
 			q = nameend;
-			if( q+2<=pos+hdrsize )
+			if( q+4<=pos+hdrsize )
 			{
 				WORD cs = s5_be16( arc->img+q );
-				q += 2+2+cs;
+				if( (DWORD)cs+4 <= pos+hdrsize-q ) q += 2+2+cs;
 			}
 			if( isdir && dlen==0xFFFFFFFFUL )
 			{
@@ -260,11 +261,6 @@ bool Sit5Open( const char *fname, Sit5Archive *arc, const char *password )
 						}
 					}
 				}
-				if( encrypted && dlen )
-				{
-					if( passlen!=5 || pos+hdrsize+5>arc->len) goto fail;
-					memcpy( rkey, arc->img+pos+hdrsize, 5 );
-				}
 			}
 			if( isdir )
 			{
@@ -279,6 +275,11 @@ bool Sit5Open( const char *fname, Sit5Archive *arc, const char *password )
 				pos = q;
 				continue;
 			}
+				if( encrypted && dlen )
+				{
+					if( passlen!=5 || pos+hdrsize+5>arc->len) goto fail;
+					memcpy( rkey, arc->img+pos+hdrsize, 5 );
+				}
 			datastart = q;
 			if( datastart+dcompr+dcomp > arc->len) goto fail;
 			if( dlenr!=0 )
@@ -301,6 +302,7 @@ bool Sit5Open( const char *fname, Sit5Archive *arc, const char *password )
 	ok = true;
 	
 fail:
+	if(!ok)
 	if(!ok)
 	if( !ok ) { delete [] (BYTE*)arc->entries; arc->entries=NULL; arc->n=0; }
 	return ok;
@@ -356,6 +358,9 @@ bool Sit5DecodeFork( Sit5Archive *arc, const Sit5Entry *e, BYTE *out )
 		break;
 	case 13:
 		ok = Sit13Decode( raw, e->complen, out, e->length );
+		break;
+	case 15:
+		ok = Sit15Decode( raw, e->complen, out, e->length );
 		break;
 	default:
 		ok = false;

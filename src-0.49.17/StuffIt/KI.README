@@ -27,8 +27,15 @@ verified on `Canfield.sit` and all 18 banner fixtures; store-method
 members extract byte-exact.  Almost every real member uses method 15,
 so full extraction still needs Arsenic.
 
-Not implemented yet: classic methods 5 (LZAH) and 15 (Arsenic) and
-StuffItX.  Their reference maps are in AGENTS.md.
+Method 15 (Arsenic) is implemented in `Sit15.cpp` with the data-only
+`Sit15Tables.h` (256-entry randomization table): carry-less 26-bit
+arithmetic coder, adaptive models, bijective zero-RLE selectors, MTF,
+inverse BWT, final bzip2-style RLE, XOR randomization and the internal
+CRC32 (read but not verified, as in the reference).  This is the codec
+used by almost every real StuffIt 5 member.
+
+Not implemented yet: classic method 5 (LZAH) and StuffItX.  Their
+reference maps are in AGENTS.md.
 
 Traps found: the directory-offset table must be heap-allocated (8192 x
 MAX_PATH on the stack overflows); a phantom directory

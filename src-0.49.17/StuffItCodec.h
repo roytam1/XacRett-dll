@@ -63,6 +63,9 @@ bool SitHuffmanDecode( const BYTE *in, DWORD inlen, BYTE *out,
 // CRC-16/ARC (reflected 0xA001, init 0, no final xor) over a buffer.
 WORD SitCrc16( const BYTE *buf, DWORD len );
 
+// StuffIt classic method 15 (Arsenic), implemented in Sit15.cpp.
+bool Sit15Decode( const BYTE *src, DWORD srclen, BYTE *out, DWORD outlen );
+
 // StuffIt classic method 13 (LZ+Huffman), implemented in Sit13.cpp.
 bool Sit13Decode( const BYTE *src, DWORD srclen, BYTE *out, DWORD outlen );
 
