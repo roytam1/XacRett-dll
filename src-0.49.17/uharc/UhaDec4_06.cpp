@@ -25,9 +25,6 @@ typedef Uha4WriteCb uharc_dec_write_cb;
 #include "../zlib/zlib.h"
 #endif
 #include <string.h>
-#if defined(_MSC_VER) && _MSC_VER < 1200
-#pragma optimize("", off)
-#endif
 static unsigned long dec4c_t424D3C[6];
 static unsigned long dec4c_t424D54[512];
 static unsigned long dec4c_t425554[256];

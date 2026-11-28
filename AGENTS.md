@@ -4365,12 +4365,17 @@ the blob itself was correct (`zlib.decompress(blob, -15)` matched the old
 `const` tables), the runtime buffer was not.  Fix: allocate/copy with
 `len+4096` headroom and still check `s.total_out == len`.  Never re-add
 `Z_STREAM_END`: VC6 and VC4 disagree on that return code.
-Core-4 units also emit `#pragma optimize("", off)` under `_MSC_VER < 1200`:
-CL 10.x at /O2 crashes on the `gmud-*x` archives, a pre-existing bug
-unrelated to table compression (pre-compression VC4 handled every `m3`
-but crashed on `x`).  VC6/x64 never see the pragma.  Verified: all five
-`gmud-*` fixtures extract rc=0 with 44 byte-identical files in VC4 and
-VC6; do NOT track those large fixtures.
+Core 3 and core 4 (`UhaDec4_03.cpp`, `UhaDec4_04.cpp`) still emit
+`#pragma optimize("", off)` under `_MSC_VER < 1200`: CL 10.x at /O2
+crashes on the `gmud-*x` archives, a pre-existing bug unrelated to table
+compression (pre-compression VC4 handled every `m3` but crashed on `x`).
+Function-level narrowing does NOT work: with all functions but ONE kept
+/Od, `d3w_o`, `d3uc_decode_match` and `d3uc_walk_price_slots` (core 3)
+and `d4vc_ppmdec` (core 4) each still crashed, so the pragma has to stay
+file-wide.  Core 6 (`UhaDec4_06.cpp`) does NOT need it: all nine `gmud-*`
+fixtures extract rc=0 with 44 byte-identical files at /O2, and dropping it
+saved 19,968 bytes (1,811,968 -> 1,792,000).  VC6/x64 never see the
+pragma.  Do NOT track those large fixtures.
 
 ## Brotli file providers: .br, .tar.br, .cpio.br
 
