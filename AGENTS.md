@@ -4461,6 +4461,17 @@ PPMd variant G is NOT needed for that fixture; the path is SitX container
 (VariantG.c, Context.c, RangeCoder.c, SubAllocatorVariantG.c/brimstone)
 is LGPL-2.1 (see `XADMaster/LICENSE`) — reference-only, never vendor;
 an independently rearchitected decoder is now included; the reference sources remain unvendored.
+Provenance re-audit (2026-11-28, TEMP `sitx_provenance_audit_committed.py`, run
+against the COMMITTED `SitxPpmd.cpp`/`.h`, sha256 `142E5A4C..` / `03773FEF..`):
+zero exact comment overlaps with `XADMaster/PPMd/{VariantG,Context,
+SubAllocatorBrimstone,RangeCoder}.c`; identifier overlap is only C keywords
+and generic names; the longest shared token runs are the format's own
+constant tables (36 tokens of VariantG's `0x3CDD,0x1F3F,..` table, 38 tokens
+of Context's `{25,14,9,..}`) plus an `#include` line.  Token similarity ratios
+0.02-0.09.  That is the intended shape -- reference-derived model constants,
+independently written control flow -- and matches the attribution in
+`StuffIt/NOTICE`: rearchitected, NOT clean-room.  This is a structural check,
+not a legal sign-off.
 
 StuffItX is now type 90 (`SitxDecode.cpp`, `SitxTool.cpp`, `COpenSitx`):
 the element tree/catalog, forks, directories, empty files and solid slices;
