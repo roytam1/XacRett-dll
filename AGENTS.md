@@ -4501,7 +4501,11 @@ all eight successful fixtures. Three small fixtures are tracked under
 `freshDragInstall.img.sitx` lists `frshDrag.img` at 765460480 bytes, but its
 validated Deflate prefix ends at 181403648 bytes and unsupported
 recovery/redundancy data follows. Full extraction stays blocked until that
-format is independently proven; no partial output is committed. The small
+format is independently proven; no partial output is committed.  The file
+was REMOVED from the workarea root on 2026-11-29 (not moved: neither TEMP
+nor \\roy-xp\c\devel has a copy), so the authentic cases of
+`sitx_dll_matrix.py` now report `open failed` for BOTH old and new DLLs;
+that is a missing fixture, not a provider regression.  The small
 authentic CC0 `.sitx` fixture still fails with `unknown catalog tag 63` in
 both our parser and the reference tools. The remaining StuffItX gaps are
 the other codecs, English preprocessing and recovery/redundancy.
