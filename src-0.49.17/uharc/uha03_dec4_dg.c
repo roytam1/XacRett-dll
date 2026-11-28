@@ -10,6 +10,9 @@
 #endif
 #include <string.h>
 #include <stdlib.h>
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 unsigned char d3u_dgroup[54476];
 static const unsigned char uha03_dg_init_blob[6433] = {
   0xed,0x9d,0x07,0x7c,0x53,0xd5,0xdb,0xc7,0x4f,0xd2,0x3d,0x6e,0x6f,0x59,0xa5,0xec,
@@ -419,11 +422,11 @@ static const unsigned char uha03_dg_init_blob[6433] = {
 void uha03_dg_init(void) {
   static int done = 0;
   if (done) return;
-  { unsigned char* buf = (unsigned char*)malloc(54476);
+  { unsigned char* buf = (unsigned char*)malloc(58572);
     z_stream s; memset(&s, 0, sizeof(s));
     s.next_in = (Bytef*)uha03_dg_init_blob;
     s.avail_in = (uInt)sizeof(uha03_dg_init_blob);
-    s.next_out = buf; s.avail_out = 54476;
+    s.next_out = buf; s.avail_out = 58572;
     { int ir = inflateInit2(&s, -15);
       if (ir == Z_OK) inflate(&s, Z_FINISH);
       if (ir != Z_OK || s.total_out != 54476) { inflateEnd(&s); free(buf); return; } }

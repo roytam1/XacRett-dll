@@ -98,11 +98,11 @@ static const unsigned char xac_dec4c_rom2_init_blob[1361] = {
 static void xac_dec4c_rom2_init(void) {
   static int done = 0;
   if (done) return;
-  { unsigned char* buf = new unsigned char[32772];
+  { unsigned char* buf = new unsigned char[36868];
     z_stream s; memset(&s, 0, sizeof(s));
     s.next_in = (Bytef*)xac_dec4c_rom2_init_blob;
     s.avail_in = (uInt)sizeof(xac_dec4c_rom2_init_blob);
-    s.next_out = buf; s.avail_out = 32772;
+    s.next_out = buf; s.avail_out = 36868;
     { int ir = inflateInit2(&s, -15);
       if (ir == Z_OK) inflate(&s, Z_FINISH);
       if (ir != Z_OK || s.total_out != 32772) { inflateEnd(&s); delete [] buf; return; } }

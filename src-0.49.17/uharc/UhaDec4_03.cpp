@@ -76,6 +76,9 @@ extern const unsigned long d3u_dgroup_len;
 #include "../zlib/zlib.h"
 #endif
 #include <string.h>
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 static unsigned char d3u_t429E30[256];
 static unsigned char d3u_t429E44[16];
 static unsigned char d3u_t429E54[256];
@@ -219,11 +222,11 @@ static const unsigned char xac_uha03_init_blob[1793] = {
 static void xac_uha03_init(void) {
   static int done = 0;
   if (done) return;
-  { unsigned char* buf = new unsigned char[17357];
+  { unsigned char* buf = new unsigned char[21453];
     z_stream s; memset(&s, 0, sizeof(s));
     s.next_in = (Bytef*)xac_uha03_init_blob;
     s.avail_in = (uInt)sizeof(xac_uha03_init_blob);
-    s.next_out = buf; s.avail_out = 17357;
+    s.next_out = buf; s.avail_out = 21453;
     { int ir = inflateInit2(&s, -15);
       if (ir == Z_OK) inflate(&s, Z_FINISH);
       if (ir != Z_OK || s.total_out != 17357) { inflateEnd(&s); delete [] buf; return; } }

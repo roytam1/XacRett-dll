@@ -36,6 +36,11 @@ TARGETS = [
     ('dec4c_rom2.h', 'xac_dec4c_rom2_init', False),
 ]
 
+# The core-4 decoders are miscompiled by CL 10.x at /O2 (the ver 3/4
+# "x" archives crash); /Od is required there.  VC6 and later are fine.
+OD_TARGETS = {'uha03_dec4_dg.c', 'uha04_dec4_seed.c',
+              'UhaDec4_03.cpp', 'UhaDec4_04.cpp', 'UhaDec4_06.cpp'}
+
 NUM = r'(?:0[xX][0-9a-fA-F]+|\d+)(?:[uUlL]*)'
 PAT = re.compile(
     r'(?m)^(?P<lead>(?:static\s+)?const\s+(?P<type>' +
@@ -84,6 +89,10 @@ def generate(fname, initname, exported):
          '#include <string.h>']
     if fname.endswith('.c'):
         L.append('#include <stdlib.h>')
+    if fname in OD_TARGETS:
+        L.extend(['#if defined(_MSC_VER) && _MSC_VER < 1200',
+                  '#pragma optimize("", off)',
+                  '#endif'])
     for name, t, n, nb in rows:
         L.append('%s%s %s[%d];' % ('' if exported else 'static ', t, name, n))
     L.append('static const unsigned char %s_blob[%d] = {' % (initname, len(blob)))
@@ -93,17 +102,22 @@ def generate(fname, initname, exported):
     L.append(('void %s(void) {' if exported else 'static void %s(void) {') % initname)
     L.append('  static int done = 0;')
     L.append('  if (done) return;')
+    # MSVC 4.x leaves the tail of the output unwritten when avail_out is
+    # exactly the table size, while still counting it in total_out.  Give
+    # inflate headroom; total_out is still checked against the exact size.
+    cap = len(allbytes) + 4096
     if fname.endswith('.c'):
-        L.append('  { unsigned char* buf = (unsigned char*)malloc(%d);' % len(allbytes))
+        L.append('  { unsigned char* buf = (unsigned char*)malloc(%d);' % cap)
     else:
-        L.append('  { unsigned char* buf = new unsigned char[%d];' % len(allbytes))
+        L.append('  { unsigned char* buf = new unsigned char[%d];' % cap)
     L.append('    z_stream s; memset(&s, 0, sizeof(s));')
     L.append('    s.next_in = (Bytef*)%s_blob;' % initname)
     L.append('    s.avail_in = (uInt)sizeof(%s_blob);' % initname)
-    L.append('    s.next_out = buf; s.avail_out = %d;' % len(allbytes))
+    L.append('    s.next_out = buf; s.avail_out = %d;' % cap)
     cleanup = 'free(buf)' if fname.endswith('.c') else 'delete [] buf'
     # Z_FINISH can return Z_BUF_ERROR when the output buffer is exactly
-    # exhausted; all bytes are still written, so rely on total_out only.
+    # exhausted; with headroom all bytes are written.  Rely on total_out
+    # rather than the return code, which differs between CRT versions.
     L.append('    { int ir = inflateInit2(&s, -15);')
     L.append('      if (ir == Z_OK) inflate(&s, Z_FINISH);')
     L.append('      if (ir != Z_OK || s.total_out != %d) { inflateEnd(&s); %s; return; } }' %

@@ -18,6 +18,9 @@
 #endif
 #include <string.h>
 #include <stdlib.h>
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 unsigned char d4v_seed_436100[512];
 unsigned char d4v_price_seed[34458];
 static const unsigned char uha04_seed_init_blob[2326] = {
@@ -171,11 +174,11 @@ static const unsigned char uha04_seed_init_blob[2326] = {
 void uha04_seed_init(void) {
   static int done = 0;
   if (done) return;
-  { unsigned char* buf = (unsigned char*)malloc(34970);
+  { unsigned char* buf = (unsigned char*)malloc(39066);
     z_stream s; memset(&s, 0, sizeof(s));
     s.next_in = (Bytef*)uha04_seed_init_blob;
     s.avail_in = (uInt)sizeof(uha04_seed_init_blob);
-    s.next_out = buf; s.avail_out = 34970;
+    s.next_out = buf; s.avail_out = 39066;
     { int ir = inflateInit2(&s, -15);
       if (ir == Z_OK) inflate(&s, Z_FINISH);
       if (ir != Z_OK || s.total_out != 34970) { inflateEnd(&s); free(buf); return; } }

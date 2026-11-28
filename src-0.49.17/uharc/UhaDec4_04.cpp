@@ -79,6 +79,9 @@ extern "C" void uha04_seed_init(void);
 #include "../zlib/zlib.h"
 #endif
 #include <string.h>
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 static unsigned char d4v_t43409C[256];
 static unsigned char d4v_t43419C[256];
 static unsigned char d4v_t43431E[256];
@@ -238,11 +241,11 @@ static const unsigned char xac_uha04_init_blob[1961] = {
 static void xac_uha04_init(void) {
   static int done = 0;
   if (done) return;
-  { unsigned char* buf = new unsigned char[20478];
+  { unsigned char* buf = new unsigned char[24574];
     z_stream s; memset(&s, 0, sizeof(s));
     s.next_in = (Bytef*)xac_uha04_init_blob;
     s.avail_in = (uInt)sizeof(xac_uha04_init_blob);
-    s.next_out = buf; s.avail_out = 20478;
+    s.next_out = buf; s.avail_out = 24574;
     { int ir = inflateInit2(&s, -15);
       if (ir == Z_OK) inflate(&s, Z_FINISH);
       if (ir != Z_OK || s.total_out != 20478) { inflateEnd(&s); delete [] buf; return; } }

@@ -25,6 +25,9 @@ typedef Uha4WriteCb uharc_dec_write_cb;
 #include "../zlib/zlib.h"
 #endif
 #include <string.h>
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 static unsigned long dec4c_t424D3C[6];
 static unsigned long dec4c_t424D54[512];
 static unsigned long dec4c_t425554[256];
@@ -60,11 +63,11 @@ static const unsigned char xac_uha06_init_blob[354] = {
 static void xac_uha06_init(void) {
   static int done = 0;
   if (done) return;
-  { unsigned char* buf = new unsigned char[7192];
+  { unsigned char* buf = new unsigned char[11288];
     z_stream s; memset(&s, 0, sizeof(s));
     s.next_in = (Bytef*)xac_uha06_init_blob;
     s.avail_in = (uInt)sizeof(xac_uha06_init_blob);
-    s.next_out = buf; s.avail_out = 7192;
+    s.next_out = buf; s.avail_out = 11288;
     { int ir = inflateInit2(&s, -15);
       if (ir == Z_OK) inflate(&s, Z_FINISH);
       if (ir != Z_OK || s.total_out != 7192) { inflateEnd(&s); delete [] buf; return; } }
