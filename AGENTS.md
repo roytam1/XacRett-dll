@@ -4348,8 +4348,29 @@ export `uha03_dg_init()` / `uha04_seed_init()`.  DLL: 1,732,608 ->
 357/357 byte-identical to the pre-change DLL.  VC6 build/link 0 FAIL and
 VC4 compiles all six touched units.  The same raw-deflate rule as Brotli
 applies: this tree's Deflate64 patch makes `uncompress()` unusable, so use
-`inflateInit2(-15)` explicitly.  Generation is TEMP-only (`uha_compress_gen.py`,
-`uha_cfix.py`, `uha_initcalls.py`); the sources carry a "Generated" banner.
+`inflateInit2(-15)` explicitly.  Regenerate with `python src-0.49.17/uharc/
+mktables.py`: it reads only `tables_original/` and reproduces all eight
+units byte for byte, so it is safe to re-run in place.
+
+### VC4: table inflate needs output headroom (2026-11-28)
+
+VC4's zlib leaves the tail of the inflated output UNWRITTEN when `avail_out`
+is exactly the table size, while still counting those bytes in `total_out`.
+The first Z_BUF fix dropped the `Z_STREAM_END` requirement but kept the
+exact buffer, so `z5_seed`'s last 128 bytes and most of `z5_distseed`
+stayed zero and every ver-3 core-5 member failed its CRC.  The decoded
+length was still exact, which made it look like a split/CRC bug.  Dumping
+the restored arrays against the pre-compression build found it at once:
+the blob itself was correct (`zlib.decompress(blob, -15)` matched the old
+`const` tables), the runtime buffer was not.  Fix: allocate/copy with
+`len+4096` headroom and still check `s.total_out == len`.  Never re-add
+`Z_STREAM_END`: VC6 and VC4 disagree on that return code.
+Core-4 units also emit `#pragma optimize("", off)` under `_MSC_VER < 1200`:
+CL 10.x at /O2 crashes on the `gmud-*x` archives, a pre-existing bug
+unrelated to table compression (pre-compression VC4 handled every `m3`
+but crashed on `x`).  VC6/x64 never see the pragma.  Verified: all five
+`gmud-*` fixtures extract rc=0 with 44 byte-identical files in VC4 and
+VC6; do NOT track those large fixtures.
 
 ## Brotli file providers: .br, .tar.br, .cpio.br
 
