@@ -170,6 +170,7 @@ using namespace std;   //こいつを入れないと使えません。
 #include "SitTool.h"
 #include "Sit5Tool.h"
 #include "Sit5Decode.h"
+#include "SitxTool.h"
 #include "StuffIt.h"
 #include "BrotliDecode.h"
 #include "OpenArchive\OpenQuantum.h"
@@ -177,6 +178,7 @@ using namespace std;   //こいつを入れないと使えません。
 #include "OpenArchive\OpenBr.h"
 #include "OpenArchive\OpenSit.h"
 #include "OpenArchive\OpenSit5.h"
+#include "OpenArchive\OpenSitx.h"
 #include "OpenArchive\OpenDummy.h"//未対応用のダミー
 
 #ifndef _DEBUG
@@ -779,6 +781,10 @@ void DllSub(void)//ロードする
 
 	t=t->AddTail( new CSit5Tool );
 	o=o->AddTail( new COpenSit5);
+	ArchiveListMap[t]=o;
+
+	t=t->AddTail( new CSitxTool );
+	o=o->AddTail( new COpenSitx);
 	ArchiveListMap[t]=o;
 
 	g_pToolList->Msg=RegisterWindowMessage(WM_ARCEXTRACT);
@@ -1421,6 +1427,8 @@ int ArcNameToNum(LPCSTR buffer )
 		return ARCHIVETYPE_SIT;
 	else if (lstrcmp(buffer,"StuffIt5 Extract")==0)
 		return ARCHIVETYPE_SIT5;
+	else if (lstrcmp(buffer,"StuffItX Extract")==0)
+		return ARCHIVETYPE_SITX;
 	else
 		return ARCHIVETYPE_UNKNOWN ;
 }

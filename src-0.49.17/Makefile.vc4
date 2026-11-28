@@ -102,6 +102,11 @@ OBJS = \
     $(OBJDIR)\Sit13.obj \
     $(OBJDIR)\Sit15.obj \
     $(OBJDIR)\SitMethod5.obj \
+    $(OBJDIR)\SitxDecode.obj \
+    $(OBJDIR)\SitxDeflate.obj \
+    $(OBJDIR)\SitxPpmd.obj \
+    $(OBJDIR)\SitxTool.obj \
+    $(OBJDIR)\OpenArchive_OpenSitx.obj \
     $(OBJDIR)\Sit5Tool.obj \
     $(OBJDIR)\Sit5Decode.obj \
     $(OBJDIR)\OpenArchive_OpenSit5.obj \
@@ -532,6 +537,21 @@ $(OBJDIR)\Sit15.obj : Sit15.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\SitMethod5.obj : SitMethod5.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxDecode.obj : SitxDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxDeflate.obj : SitxDeflate.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxPpmd.obj : SitxPpmd.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxTool.obj : SitxTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenSitx.obj : OpenArchive\OpenSitx.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\Sit5Tool.obj : Sit5Tool.cpp

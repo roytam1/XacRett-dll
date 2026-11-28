@@ -345,6 +345,26 @@ SOURCE=.\Sit15.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\SitxDecode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxDeflate.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxPpmd.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxTool.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenSitx.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\Sit5Tool.cpp
 # End Source File
 # Begin Source File

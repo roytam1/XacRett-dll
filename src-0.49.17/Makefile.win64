@@ -179,6 +179,11 @@ OBJS = \
     $(OBJDIR)\Sit13_cpp.obj \
     $(OBJDIR)\SitMethod5_cpp.obj \
     $(OBJDIR)\Sit15_cpp.obj \
+    $(OBJDIR)\SitxDecode_cpp.obj \
+    $(OBJDIR)\SitxDeflate_cpp.obj \
+    $(OBJDIR)\SitxPpmd_cpp.obj \
+    $(OBJDIR)\SitxTool_cpp.obj \
+    $(OBJDIR)\OpenArchive_OpenSitx_cpp.obj \
     $(OBJDIR)\Sit5Tool_cpp.obj \
     $(OBJDIR)\Sit5Decode_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenSit5_cpp.obj \
@@ -605,6 +610,21 @@ $(OBJDIR)\SitMethod5_cpp.obj : SitMethod5.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\Sit15_cpp.obj : Sit15.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxDecode_cpp.obj : SitxDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxDeflate_cpp.obj : SitxDeflate.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxPpmd_cpp.obj : SitxPpmd.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\SitxTool_cpp.obj : SitxTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenSitx_cpp.obj : OpenArchive\OpenSitx.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\Sit5Tool_cpp.obj : Sit5Tool.cpp
@@ -1559,4 +1579,4 @@ vars :
 	@echo COMPATFLAG = $(COMPATFLAG)
 	@echo CFLAGS     = $(CFLAGS)
 	@echo UNRAR_CFLAGS = $(UNRAR_CFLAGS)
-	@echo objects    = 298
+	@echo objects    = 303
