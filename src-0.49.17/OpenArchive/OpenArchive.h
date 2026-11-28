@@ -14,6 +14,12 @@ typedef	HGLOBAL	HARC;
 #define XACR_BUFSIZE (0x100000)
 #endif
 
+#if !defined(__BORLANDC__)
+#pragma pack(1)
+#else
+#pragma option -a-
+#endif
+
 struct INDIVIDUALINFO {
 	DWORD	dwOriginalSize;
 	DWORD	dwCompressedSize;
@@ -41,6 +47,12 @@ struct INDIVIDUALINFO {
 	bool operator<(const INDIVIDUALINFO& o) const
 		{ return strcmp(szFileName, o.szFileName) < 0; }
 };
+
+#if !defined(__BORLANDC__)
+#pragma pack()
+#else
+#pragma option -a.
+#endif
 
 class COpenArchive
 {
