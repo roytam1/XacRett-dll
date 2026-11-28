@@ -65,9 +65,9 @@ static void xac_uha06_init(void) {
     s.next_in = (Bytef*)xac_uha06_init_blob;
     s.avail_in = (uInt)sizeof(xac_uha06_init_blob);
     s.next_out = buf; s.avail_out = 7192;
-    if (Z_OK != inflateInit2(&s, -15) ||
-        Z_STREAM_END != inflate(&s, Z_FINISH) ||
-        s.total_out != 7192) { inflateEnd(&s); delete [] buf; return; }
+    { int ir = inflateInit2(&s, -15);
+      if (ir == Z_OK) inflate(&s, Z_FINISH);
+      if (ir != Z_OK || s.total_out != 7192) { inflateEnd(&s); delete [] buf; return; } }
     inflateEnd(&s);
     memcpy(dec4c_t424D3C, buf + 0, 24);
     memcpy(dec4c_t424D54, buf + 24, 2048);

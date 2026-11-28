@@ -103,9 +103,9 @@ static void xac_dec4c_rom2_init(void) {
     s.next_in = (Bytef*)xac_dec4c_rom2_init_blob;
     s.avail_in = (uInt)sizeof(xac_dec4c_rom2_init_blob);
     s.next_out = buf; s.avail_out = 32772;
-    if (Z_OK != inflateInit2(&s, -15) ||
-        Z_STREAM_END != inflate(&s, Z_FINISH) ||
-        s.total_out != 32772) { inflateEnd(&s); delete [] buf; return; }
+    { int ir = inflateInit2(&s, -15);
+      if (ir == Z_OK) inflate(&s, Z_FINISH);
+      if (ir != Z_OK || s.total_out != 32772) { inflateEnd(&s); delete [] buf; return; } }
     inflateEnd(&s);
     memcpy(DEC4C_DG_429ED2, buf + 0, 32772);
     delete [] buf;

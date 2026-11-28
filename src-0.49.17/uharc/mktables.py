@@ -102,9 +102,11 @@ def generate(fname, initname, exported):
     L.append('    s.avail_in = (uInt)sizeof(%s_blob);' % initname)
     L.append('    s.next_out = buf; s.avail_out = %d;' % len(allbytes))
     cleanup = 'free(buf)' if fname.endswith('.c') else 'delete [] buf'
-    L.append('    if (Z_OK != inflateInit2(&s, -15) ||')
-    L.append('        Z_STREAM_END != inflate(&s, Z_FINISH) ||')
-    L.append('        s.total_out != %d) { inflateEnd(&s); %s; return; }' %
+    # Z_FINISH can return Z_BUF_ERROR when the output buffer is exactly
+    # exhausted; all bytes are still written, so rely on total_out only.
+    L.append('    { int ir = inflateInit2(&s, -15);')
+    L.append('      if (ir == Z_OK) inflate(&s, Z_FINISH);')
+    L.append('      if (ir != Z_OK || s.total_out != %d) { inflateEnd(&s); %s; return; } }' %
              (len(allbytes), cleanup))
     L.append('    inflateEnd(&s);')
     off = 0

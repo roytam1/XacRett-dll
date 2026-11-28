@@ -243,9 +243,9 @@ static void xac_uha04_init(void) {
     s.next_in = (Bytef*)xac_uha04_init_blob;
     s.avail_in = (uInt)sizeof(xac_uha04_init_blob);
     s.next_out = buf; s.avail_out = 20478;
-    if (Z_OK != inflateInit2(&s, -15) ||
-        Z_STREAM_END != inflate(&s, Z_FINISH) ||
-        s.total_out != 20478) { inflateEnd(&s); delete [] buf; return; }
+    { int ir = inflateInit2(&s, -15);
+      if (ir == Z_OK) inflate(&s, Z_FINISH);
+      if (ir != Z_OK || s.total_out != 20478) { inflateEnd(&s); delete [] buf; return; } }
     inflateEnd(&s);
     memcpy(d4v_t43409C, buf + 0, 256);
     memcpy(d4v_t43419C, buf + 256, 256);

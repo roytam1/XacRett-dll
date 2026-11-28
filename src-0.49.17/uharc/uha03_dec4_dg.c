@@ -424,9 +424,9 @@ void uha03_dg_init(void) {
     s.next_in = (Bytef*)uha03_dg_init_blob;
     s.avail_in = (uInt)sizeof(uha03_dg_init_blob);
     s.next_out = buf; s.avail_out = 54476;
-    if (Z_OK != inflateInit2(&s, -15) ||
-        Z_STREAM_END != inflate(&s, Z_FINISH) ||
-        s.total_out != 54476) { inflateEnd(&s); free(buf); return; }
+    { int ir = inflateInit2(&s, -15);
+      if (ir == Z_OK) inflate(&s, Z_FINISH);
+      if (ir != Z_OK || s.total_out != 54476) { inflateEnd(&s); free(buf); return; } }
     inflateEnd(&s);
     memcpy(d3u_dgroup, buf + 0, 54476);
     free(buf);
