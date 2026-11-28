@@ -4418,6 +4418,17 @@ method5-small.sit` (35 B) and `method5-reconstruct.sit` (50,000 B, forces
 a tree rebuild).  The authentic fixtures use methods 0/13/15 and remain
 unchanged.
 
+StuffItX codec-ID probe (2026-11-28): built the LGPL-3.0 newtua crates
+as an oracle in TEMP with Rust 1.100 + a WinLibs MinGW target (the local
+VC6/2003 SDK cannot link modern Rust std).  `freshDragInstall.img.sitx`
+contains **one** entry, `frshDrag.img`, 765,460,480 bytes, with
+`compression_name() == "Deflate"` and no preprocessor.  So Brimstone /
+PPMd variant G is NOT needed for that fixture; the path is SitX container
++ `inflate_sitx` (6-bit `numdistances`) + CRC32.  XADMaster's `PPMd/`
+(VariantG.c, Context.c, RangeCoder.c, SubAllocatorVariantG.c/brimstone)
+is LGPL-2.1 (see `XADMaster/LICENSE`) — reference-only, never vendor;
+a clean-room port is possible but unnecessary right now.
+
 Still to do: StuffItX (`sitx/`, 7 codecs + PPMd
 variant G + English dictionary).  Detailed maps for all three are in
 the 2026-11-28 subagent reports in the session history; the essential
