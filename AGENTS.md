@@ -4376,9 +4376,9 @@ Both table-compression steps are reproducible entirely from the tree:
   read only the pristine sources, never their own output, so they are safe
   to re-run.
 
-## StuffIt port (in progress)
+## StuffIt port
 
-Clean-room C port of the LGPL-3.0 `newtua-stuffit` / `newtua-common`
+Independent C/C++ port of the LGPL-3.0 `newtua-stuffit` / `newtua-common`
 reference (never vendor those crates; they are XADMaster ports).  Classic
 `.sit` now works: `StuffIt.h/.cpp` (container), `Sit13.cpp` + generated
 data-only `Sit13Tables.h` (method 13), and shared primitives in
@@ -4427,12 +4427,35 @@ PPMd variant G is NOT needed for that fixture; the path is SitX container
 + `inflate_sitx` (6-bit `numdistances`) + CRC32.  XADMaster's `PPMd/`
 (VariantG.c, Context.c, RangeCoder.c, SubAllocatorVariantG.c/brimstone)
 is LGPL-2.1 (see `XADMaster/LICENSE`) — reference-only, never vendor;
-a clean-room port is possible but unnecessary right now.
+an independently rearchitected decoder is now included; the reference sources remain unvendored.
 
-Still to do: StuffItX (`sitx/`, 7 codecs + PPMd
-variant G + English dictionary).  Detailed maps for all three are in
-the 2026-11-28 subagent reports in the session history; the essential
-constants are also in `src-0.49.17/StuffIt/KI.README`.
+StuffItX is now type 90 (`SitxDecode.cpp`, `SitxTool.cpp`, `COpenSitx`):
+the element tree/catalog, forks, directories, empty files and solid slices;
+stored, Brimstone/PPMd variant G, modified Deflate, one-byte-key RC4 and
+the x86 E8/E9 filter. Unknown codecs/encryption/English preprocessing and
+checksums are refused. Members commit through temp files only after exact
+size and optional solid-stream CRC32 validation. Unsupported recovery or
+redundancy tails list the validated prefix but refuse extraction.
+
+Brimstone is a rearchitected C++ implementation of XADMaster PPMd Variant G /
+Brimstone behavior. Model constants and update logic are reference-derived; it
+is not a clean-room implementation. No XADMaster source files are vendored.
+Three audit fixes have direct regressions: split remainders are reinserted,
+the final 64 MiB unit is reachable, and a null successor cannot return false
+success. All three 1-based handle arrays allocate capacity+1, with direct
+final-slot regressions. The authentic 68-byte catalog body gives the expected
+78 bytes on VC6/VC4; 9/9 mirror vectors and 20000 guard-fuzz cases pass. The TEMP
+15-case provider matrix is 15/15, and official `lsar`/`unar` 1.8.1 agree on
+all eight successful fixtures. Three small fixtures are tracked under
+`fixtures/stuffit/`.
+
+`freshDragInstall.img.sitx` lists `frshDrag.img` at 765460480 bytes, but its
+validated Deflate prefix ends at 181403648 bytes and unsupported
+recovery/redundancy data follows. Full extraction stays blocked until that
+format is independently proven; no partial output is committed. The small
+authentic CC0 `.sitx` fixture still fails with `unknown catalog tag 63` in
+both our parser and the reference tools. The remaining StuffItX gaps are
+the other codecs, English preprocessing and recovery/redundancy.
 
 ## Static-table audit (2026-11-27)
 
@@ -4470,3 +4493,14 @@ byte overwritten. The fix belongs in the host (remove its pack(1)); do NOT
 pack the DLL struct to match, since that breaks other consumers using the
 standard 560-byte layout. After removing Noah's packing the crash is gone
 and the DLL needs no change.
+
+Update (2026-11-28): a separate session has since **committed** a
+`#pragma pack(1)` around `INDIVIDUALINFO` in
+`src-0.49.17/OpenArchive/OpenArchive.h` (`b22e298`, "checked 7-zip32 and
+lychee, both packed"), i.e. the DLL now ships the 558-byte layout to match
+the hosts that were already packed.  That is that session's decision and
+its documentation to own; the StuffItX work neither changed nor reverted
+it, and the paragraph above records why the earlier default-packed
+560-byte ABI was chosen.  Both sides agree the host and the DLL must use
+the SAME packing -- the crash came from them differing, not from either
+particular choice.

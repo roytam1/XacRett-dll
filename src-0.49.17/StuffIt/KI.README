@@ -41,7 +41,42 @@ array, promotion/rearrangement and reconstruction at `0x8000`, static
 byte-exact on two mirror-encoded fixtures (35 B and 50,000 B — the latter
 forces a tree reconstruction).
 
-Not implemented yet: StuffItX.  Its reference map is in AGENTS.md.
+StuffItX is implemented as type 90 (`SitxDecode.cpp`, `SitxTool.cpp`,
+`COpenSitx`): the `StuffIt!` element tree, P2 bit reader, block streams,
+catalog, directories, empty files, data/resource forks and solid slices.
+Extraction supports stored, Brimstone/PPMd variant G, modified Deflate,
+one-byte-key RC4 obfuscation and the x86 E8/E9 preprocessor. Unknown codecs,
+encryption, English preprocessing and checksum algorithms are refused.
+Members are decoded to a temporary file and renamed only after the exact
+size and optional solid-stream CRC32 pass; incomplete recovery/redundancy
+archives list only the validated prefix and are never extracted.
+
+Brimstone is a rearchitected C++ implementation of XADMaster PPMd Variant G /
+Brimstone behavior. Model constants and update logic are reference-derived; it
+is not a clean-room implementation and no reference source is vendored. The
+typed contexts, linked states and abstract unit budget differ from the arena
+port. All three 1-based handle arrays allocate capacity+1, so the final valid
+handle is in bounds. See StuffIt/NOTICE for attribution and license references.
+
+The direct regressions cover split remainders, the final unit at 64 MiB, a null
+successor, a one-unit budget, and the final node/context array slots. The
+authentic 68-byte catalog body decodes to the expected 78 bytes on VC6 and
+VC4; nine mirror vectors pass, including the targeted rescale-collapse case,
+and 20000 guard-fuzz cases complete cleanly.
+Modified Deflate retains StuffItX's 6-bit HDIST; strict mode rejects bad tables
+and repeat overruns, while compatibility mode is used only with a verified CRC.
+The x86 filter resets its bitfield after each converted branch.
+
+Verification: the TEMP 15-case provider matrix passes (eight byte-exact
+trees, seven loud refusals with no output), and official `lsar`/`unar` 1.8.1
+agree on all eight successful fixtures. Three small fixtures and their
+expected bytes are tracked under `fixtures/stuffit/`. The authentic
+`freshDragInstall.img.sitx` lists `frshDrag.img` (765460480 bytes) from the
+validated prefix, but its stream ends at 181403648 decoded bytes and is
+followed by unsupported recovery/redundancy data; full extraction stays
+refused until that format is independently proven. The small authentic
+CC0 `.sitx` fixture fails with unknown catalog tag 63 in both our parser and
+the reference tools.
 
 Traps found: the directory-offset table must be heap-allocated (8192 x
 MAX_PATH on the stack overflows); a phantom directory

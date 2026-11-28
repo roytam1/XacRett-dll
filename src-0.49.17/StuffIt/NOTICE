@@ -1,0 +1,17 @@
+StuffItX Brimstone provenance
+=============================
+
+SitxPpmd.cpp and SitxPpmd.h are a rearchitected C++ implementation of the
+XADMaster PPMd Variant G / Brimstone algorithm. Model constants and update
+logic are reference-derived; this is not a clean-room implementation. No
+source files from the reference projects are vendored in this tree.
+
+References:
+  XADMaster PPMd Variant G - Copyright 2017-present MacPaw Way Ltd.,
+    LGPL-2.1-or-later.
+  newtua-stuffit / newtua-common - Copyright 2026 Aleksei Trankov and
+    contributors, LGPL-3.0-or-later.
+
+See src-0.49.17/StuffIt/KI.README for the implementation notes. If
+redistribution obligations under those licenses apply, retain this notice and
+consult the full license terms of the referenced projects.

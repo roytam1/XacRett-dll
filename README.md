@@ -43,7 +43,7 @@ Command-style extraction:
 Identification:
 
 - `int XacRettGetArchiveType(LPCSTR path)` — returns an `ARCHIVETYPE_*`
-  number (`XacRett.h`, currently `0`-`87`), or `0` (`UNKNOWN`).
+  number (`XacRett.h`, currently `0`-`90`), or `0` (`UNKNOWN`).
 - `BOOL XacRettCheckArchive(LPCSTR path, int mode)` — nonzero if the
   file is a supported archive.
 - `BOOL XacRettQueryFunctionList(int func)` — reports which `ISARC_*`
@@ -65,7 +65,7 @@ Housekeeping:
 - `WORD XacRettGetVersion()` / `XacRettGetSubVersion()` — `49` / `17`.
 - `BOOL XacRettGetRunning()` — nonzero while an operation runs.
 
-## Supported formats (87 types)
+## Supported formats (90 types)
 
 Multi-file archives: ACE (store/LZ77/blocked+filters), ARC (m1-m9),
 ARJ, AR, RAR, CAB (MSZIP/Quantum/LZX), LZH/LZS/PMA (all methods),
@@ -73,6 +73,7 @@ ZIP (0/8/9/10/12/14/18/93/95/98/99/129, incl. WinZip AES and Mozilla
 JAR method 0x81 = Brotli), 7z, ZOO, GCA, SQX, YZ1, AIN (M1-M4),
 LBR (stored/squeezed/crunched/CrLZH), UHA (0.2-0.6), ALZ, EGG,
 DGC/DGD, BSA/BSN, QIP, Quantum, IS3 (InstallShield 3 .Z),
+StuffIt/SIT5/StuffItX (stored, Brimstone, Deflate, RC4, x86 filter),
 TAR + Tbz/Tgz/TaZ/Taz/Tlzma/Txz/Tzst/Tlz/Tbr,
 CPIO (+gz/Z/bz2/lzma/xz/zst/brotli), ISO, DMG, JAK, IS (InstallShield),
 IMP, ISH, REZ, ZAC, ASD, QPAK, CPT, DZ, BGA, ARG, BEL, JAM, YNC,

@@ -1,9 +1,9 @@
 # Supported formats
 
-Source of truth for what this tree claims to open. Last updated 2026-11-27
+Source of truth for what this tree claims to open. Last updated 2026-11-28
 from the source (`src-0.49.17/*Tool.cpp`, `OpenArchive/Open*.cpp`,
 `XacRett.cpp`, `XacRett.h`) and the verification notes in `AGENTS.md`.
-Type numbers now run 0-87 (88 `ARCHIVETYPE_*` values including UNKNOWN).
+Type numbers now run 0-90 (91 `ARCHIVETYPE_*` values including UNKNOWN).
 `docs/` holds project documentation; the file itself is plain ASCII.
 
 How routing works (read before adding or reordering a provider):
@@ -77,6 +77,9 @@ Conventions used below:
 | QIP 82 | `CQipTool` / `COpenQip` | `qip` | QP 16-byte header + QD block chain | `fixtures/qip/` (`WINSYS.QIP`, `QEMM386.QIP`): 29 files byte-identical to reference unpacker | Raw `QD` v1 form and container v2; static Huffman tables over 4096-byte window; v2 CRC-32 verified. Name at record offset 9 (not 0). |
 | QUANTUM 83 | `CQuantumTool` / `COpenQuantum` | `q` | `DS` 8-byte header + file table | `fixtures/quantum/` (`BIDSAPI.Q`, `DOC.Q`): 14 files byte-identical to `UNPAQ.EXE` | Carry-less Subbotin arithmetic coder, one coder state for the whole archive (unwanted members still decoded), 16-bit member CRC behind data; path normalised. |
 | IS3 84 | `CIs3Tool` / `COpenIs3` | `Z`, `is3` | `13 5D 65 8C` + 58-byte header | `fixtures/is3/` (all 4 levels + stored, 5-disk `multipart/DATA.1-5`, 51 members): byte-exact vs `idecomp.py` | ICOMP 3.00.062, DCL implode (own `pkdcl`) or stored. Multipart list read from part 1; each split slice bounded by that part's offsets. `pkdcl` header needs `extern "C"`. |
+| SIT 88 | `CSitTool` / `COpenSit` | `sit` | `SIT!` + `rLau` | `fixtures/stuffit/`: classic 0/13/15 fixtures verified | Classic container, data/resource forks, methods 0/1/2/3/13/15; method 5 verified on two mirror fixtures. Classic encryption unsupported (external Mac `MKey`). |
+| SIT5 89 | `CSit5Tool` / `COpenSit5` | `sit` | `StuffIt (c)1997-` banner | `Canfield.sit` + 18 banner fixtures parsed; Arsenic members byte-exact | 100-byte banner, offset-linked tree, forks, SFX stub, RC4+MD5 password check. |
+| SITX 90 | `CSitxTool` / `COpenSitx` | `sitx` | `StuffIt!` + full element/catalog parse | `fixtures/stuffit/sitx-{deflate,brimstone,x86}.sitx`: byte-exact; official `lsar`/`unar` 1.8.1 agree; TEMP 15-case matrix 15/15 | Own container + stored/Brimstone-PPMd-G/modified-Deflate/RC4/x86-filter. Solid forks sliced after full-stream size/CRC verification; temp-file member commits. Recovery/redundancy tails list only the validated prefix and extraction is refused. Authentic `freshDragInstall.img.sitx`: `frshDrag.img` 765460480 B listed, full extraction deliberately refused (validated prefix ends at 181403648 B). |
 | TAR+BROTLI 86 | `CTbrTool` / `COpenTbr` | `br`, `tbr` | decode whole stream to fixed temp, then base tar `CheckSum` | `fixtures/brotli/tree.tar.br`: 4/4 files byte-exact | Same temp-delegation design as `CTzstTool`. Registered at the end of `DllSub` so the magic-less `.br` Check cannot preempt stricter providers. |
 | CPIO+BROTLI 87 | `CCpioBrTool` / `COpenCpioBr` | `br` (cpio content wins via Check) | decode whole stream to fixed temp, then base-cpio magic | `fixtures/brotli/tree.cpio.br`: 4/4 files byte-exact | Same temp-delegation design as `CCpioZstTool`. |
 | YZ1 45 | `CYz1Tool` / `COpenYz1` | `yz1` | `yz01` (+SFX tail-size scan); `all_size`/`head_size`/`fnum` sane | `fixtures/yz1/` (plain/pw/lib + all-empty + mixed): 176 archives 0-diff vs SDK impl, key cases = `yzdec.exe` | Password via `MessINPUT` hook: listing uses `-p` only (never prompts, 0 members without it); extraction prompts once per session (cached; empty result not cached). `all_size >= head_size` tolerated. Single-file tools below with `pathMake83` + YZ1/GCA covered. |

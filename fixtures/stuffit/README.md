@@ -13,6 +13,9 @@ every password-protected file is `password`.
 | `testfile.stuffit7.win.sit` | StuffIt 5 banner (Windows 7) | Windows-originated member names |
 | `testfile.stuffit7.win.password.sit` | StuffIt 5, encrypted | RC4+MD5 password path (`-ppassword`) |
 | `testfile.stuffit7_dlx.mac9.sitx` | StuffItX (Mac 7) | `StuffIt!\xA1` container |
+| `sitx-deflate.sitx` | synthetic StuffItX, Deflate | complete container, solid-stream CRC, transactional extraction |
+| `sitx-brimstone.sitx` | synthetic StuffItX, Brimstone/PPMd | rearchitected, reference-derived variant-G decoder, allocation/order header, exact output |
+| `sitx-x86.sitx` | synthetic StuffItX, x86 preprocessor | E8/E9 inverse filter, including reset after a converted branch |
 
 The expected member contents are the same public-domain test files used by
 the upstream RAR test suite; the AppleDouble `.bin` companions in the source
@@ -29,3 +32,20 @@ extra bits, an overlapping run, and the adaptive-tree reconstruction at
 frequency `0x8000` (the large fixture).  `.expected` holds the exact
 decompressed bytes; both decode byte-exact.  These are the only method-5
 fixtures available — the authentic CC0 archives use methods 0, 13 and 15.
+
+## Synthetic StuffItX fixtures
+
+`sitx-deflate.sitx` (99 B), `sitx-brimstone.sitx` (136 B), and
+`sitx-x86.sitx` (83 B) are small complete containers generated from the
+studied format description. Their `.expected` companions hold the exact
+member bytes. All three are accepted and extracted byte-for-byte by the
+official `lsar`/`unar` 1.8.1 tools as well as by XacRett.
+
+The authentic `testfile.stuffit7_dlx.mac9.sitx` remains a negative fixture:
+both official `unar` and the reference Rust parser reject its catalog with
+`unknown catalog tag 63`. It is not evidence of a successful extraction.
+
+The authentic 492803417-byte `freshDragInstall.img.sitx` remains a listing-only
+prefix: its validated Deflate stream ends at 181403648 output bytes, then
+unsupported recovery/redundancy data begins. Extraction is refused rather
+than leaving a partial `frshDrag.img`.
