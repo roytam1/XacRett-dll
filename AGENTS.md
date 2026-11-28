@@ -4513,27 +4513,22 @@ the cost of another runtime inflate and more state.
    `dlltest list` spot-checks when providers changed.
 4. `git status` shows only intended files; commit with `-c` identity.
 
-## Host ABI: INDIVIDUALINFO must be default-packed (560 bytes)
+## Host ABI: INDIVIDUALINFO is packed (558 bytes) -- settled 2026-11-28
 
 The 64-bit DLL crashed with 0xC0000374 (heap corruption) during Noah's
 listing (lst_dll -> operator new), while the dlltest.exe harness never did.
 Cause: Noah declared INDIVIDUALINFO under #pragma pack(1) (558 bytes) while
-the DLL uses default packing (560 bytes). XacRettFindFirst/Next do
-memset(_lpSubInfo, 0, sizeof(INDIVIDUALINFO)), so every entry overran Noah's
-array element by 2 bytes and corrupted the heap. Measured with a packed-struct
-probe: 1481/1481 entries on platform.ja and 44/44 on gmud*.uha had the guard
-byte overwritten. The fix belongs in the host (remove its pack(1)); do NOT
-pack the DLL struct to match, since that breaks other consumers using the
-standard 560-byte layout. After removing Noah's packing the crash is gone
-and the DLL needs no change.
+the DLL used default packing (560 bytes) at the time. XacRettFindFirst/Next
+do memset(_lpSubInfo, 0, sizeof(INDIVIDUALINFO)), so every entry overran
+Noah's array element by 2 bytes and corrupted the heap. Measured with a
+packed-struct probe: 1481/1481 entries on platform.ja and 44/44 on
+gmud*.uha had the guard byte overwritten.
 
-Update (2026-11-28): a separate session has since **committed** a
-`#pragma pack(1)` around `INDIVIDUALINFO` in
-`src-0.49.17/OpenArchive/OpenArchive.h` (`b22e298`, "checked 7-zip32 and
-lychee, both packed"), i.e. the DLL now ships the 558-byte layout to match
-the hosts that were already packed.  That is that session's decision and
-its documentation to own; the StuffItX work neither changed nor reverted
-it, and the paragraph above records why the earlier default-packed
-560-byte ABI was chosen.  Both sides agree the host and the DLL must use
-the SAME packing -- the crash came from them differing, not from either
-particular choice.
+Settled by roytam1 in b22e298 ("checked 7-zip32 and lychee, both packed"):
+the DLL now ships `#pragma pack(1)` around `INDIVIDUALINFO` in
+`src-0.49.17/OpenArchive/OpenArchive.h` (558 bytes), matching the hosts
+that were already packed.  Do NOT revert it, and do NOT go back to the old
+advice that the fix belongs in the host -- that paragraph was written
+before the decision.  The load-bearing rule is that the host and the DLL
+use the SAME packing; the crash came from them differing, not from either
+particular choice.  Keep both sides packed.
