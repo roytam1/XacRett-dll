@@ -1,4 +1,5 @@
-// StuffItX raw DEFLATE variant.  Clean-room implementation.
+// StuffItX raw DEFLATE variant. Independently implemented from the format
+// description; the 6-bit HDIST field is a StuffItX compatibility requirement.
 
 #include "stdafx.h"
 #include "SitxDeflate.h"
@@ -6,6 +7,9 @@
 #define SITX_MAXBITS 15
 #define SITX_MAXSYMS (288+64)
 #define SITX_WSIZE  32768
+#define SITX_MAX_BLOCKS 100000
+#define SITX_MAX_DYNAMIC_BLOCKS 4096
+#define SITX_HUFF_SIZE ((SITX_MAXBITS+1)*(1<<SITX_MAXBITS))
 
 struct SitxBits
 {
@@ -37,47 +41,57 @@ struct SitxHuff
 	int *sym;
 	int len[SITX_MAXSYMS];
 	int n;
+	bool ok;
 };
 
 static bool sx_huff_init( SitxHuff *h )
 {
 	int i, j;
-	h->sym = new int[(SITX_MAXBITS+1)*(1<<SITX_MAXBITS)];
+	h->sym = new int[SITX_HUFF_SIZE];
 	if( !h->sym ) return false;
-	for( j=0; j<(SITX_MAXBITS+1)*(1<<SITX_MAXBITS); j++ ) h->sym[j] = -1;
+	for( j=0; j<SITX_HUFF_SIZE; j++ ) h->sym[j] = -1;
 	for( i=0; i<SITX_MAXSYMS; i++ ) h->len[i] = 0;
 	h->n = 0;
+	h->ok = true;
 	return true;
 }
+
 static void sx_huff_free( SitxHuff *h )
 {
 	if( h->sym ) { delete [] h->sym; h->sym = NULL; }
 }
+
 #define SX_SYM(h,l,c) ((h)->sym[(l)*(1<<SITX_MAXBITS) + ((c) & ((1u<<(l))-1))])
 
-static void sx_huff_build( SitxHuff *h )
+static bool sx_huff_build( SitxHuff *h, bool strict )
 {
 	DWORD code = 0;
 	int l, i;
+	h->ok = true;
 	for( l=1; l<=SITX_MAXBITS; l++ )
 	{
 		for( i=0; i<h->n; i++ )
 		{
 			if( h->len[i]!=l ) continue;
-			// Real StuffItX streams can over-subscribe a canonical table.
-			// The first code assigned to a colliding slot owns it.
+			if( strict && (code>=(1u<<l) || SX_SYM(h,l,code)>=0) )
+			{
+				h->ok = false;
+				return false;
+			}
+			/* Compatibility mode keeps the first owner of a collision. */
 			if( SX_SYM(h,l,code)<0 ) SX_SYM(h,l,code) = i;
 			code++;
 		}
 		code <<= 1;
 	}
+	return h->ok;
 }
 
 static int sx_huff_decode( SitxHuff *h, SitxBits *b )
 {
 	DWORD code = 0;
 	int l;
-	if( b->failed ) return -1;
+	if( b->failed || !h->ok ) return -1;
 	for( l=1; l<=SITX_MAXBITS; l++ )
 	{
 		code = (code<<1) | sx_bits_read(b,1);
@@ -116,26 +130,58 @@ struct SitxOut
 	SitxDefWriteFn write;
 	void *ctx;
 	DWORD limit;
+	bool exact;
 };
 
-static void sx_emit( SitxOut *o, BYTE b )
+static bool sx_emit( SitxOut *o, BYTE b )
 {
+	if( o->exact && o->winpos>=o->limit ) return false;
+	if( o->winpos==0xFFFFFFFFUL ) return false;
 	o->buf[o->used++] = b;
 	o->win[o->winpos & (SITX_WSIZE-1)] = b;
 	o->winpos++;
 	if( o->used==(int)sizeof(o->buf) )
 	{
-		o->write( o->ctx, o->buf, o->used );
+		if( !o->write(o->ctx,o->buf,o->used) ) return false;
 		o->used = 0;
 	}
+	return true;
+}
+
+struct SitxFixedTables
+{
+	SitxHuff litlen, dist;
+	bool ready;
+	SitxFixedTables() { litlen.sym=NULL; dist.sym=NULL; ready=false; }
+	~SitxFixedTables() { sx_huff_free(&litlen); sx_huff_free(&dist); }
+};
+
+static bool sx_fixed_init( SitxFixedTables *f, bool strict )
+{
+	int i;
+	if( f->ready ) return true;
+	if( !sx_huff_init(&f->litlen) || !sx_huff_init(&f->dist) ) return false;
+	for( i=0; i<144; i++ ) f->litlen.len[i] = 8;
+	for( i=144; i<256; i++ ) f->litlen.len[i] = 9;
+	for( i=256; i<280; i++ ) f->litlen.len[i] = 7;
+	for( i=280; i<288; i++ ) f->litlen.len[i] = 8;
+	f->litlen.n = 288;
+	for( i=0; i<30; i++ ) f->dist.len[i] = 5;
+	f->dist.n = 30;
+	if( !sx_huff_build(&f->litlen,strict) || !sx_huff_build(&f->dist,strict) )
+		return false;
+	f->ready = true;
+	return true;
 }
 
 static bool sx_huffman_block( SitxBits *b, SitxOut *o, DWORD type,
-							  bool *stopped )
+							  bool *stopped, SitxFixedTables *fixed, bool strict )
 {
 	SitxHuff litlen, dist, clen;
+	SitxHuff *pl = &litlen;
+	SitxHuff *pd = &dist;
 	DWORD hlit = 0, hdist = 0, hclen = 0, total = 0, k;
-	int sym, prev = 0, i;
+	int sym, prev = 0;
 	bool ok = false;
 
 	litlen.sym = dist.sym = clen.sym = NULL;
@@ -143,27 +189,21 @@ static bool sx_huffman_block( SitxBits *b, SitxOut *o, DWORD type,
 
 	if( type==1 )
 	{
-		if( !sx_huff_init(&litlen) || !sx_huff_init(&dist) ) goto done;
-		for( i=0; i<144; i++ ) litlen.len[i] = 8;
-		for( i=144; i<256; i++ ) litlen.len[i] = 9;
-		for( i=256; i<280; i++ ) litlen.len[i] = 7;
-		for( i=280; i<288; i++ ) litlen.len[i] = 8;
-		litlen.n = 288;
-		for( i=0; i<30; i++ ) dist.len[i] = 5;
-		dist.n = 30;
+		if( !sx_fixed_init(fixed,strict) ) goto done;
+		pl = &fixed->litlen;
+		pd = &fixed->dist;
 	}
 	else if( type==2 )
 	{
 		hlit = sx_bits_read(b,5)+257;
-		hdist = sx_bits_read(b,6)+1;	// StuffItX: 6 bits
+		hdist = sx_bits_read(b,6)+1;	/* StuffItX: 6 bits */
 		hclen = sx_bits_read(b,4)+4;
 		if( b->failed || hlit+hdist>SITX_MAXSYMS ) goto done;
 		if( !sx_huff_init(&clen) ) goto done;
 		for( k=0; k<hclen; k++ )
 			clen.len[SX_CLEN_ORDER[k]] = (int)sx_bits_read(b,3);
-		if( b->failed ) goto done;
 		clen.n = 19;
-		sx_huff_build(&clen);
+		if( b->failed || !sx_huff_build(&clen,strict) ) goto done;
 
 		if( !sx_huff_init(&litlen) ) goto done;
 		total = hlit+hdist;
@@ -181,44 +221,44 @@ static bool sx_huffman_block( SitxBits *b, SitxOut *o, DWORD type,
 			{
 				n = sx_bits_read(b,2)+3;
 				if( b->failed || k==0 ) goto done;
-				// StuffItX permits the final repeat to overrun the
-				// declared table; clamp it to the allocated lengths.
-				if( n>total-k ) n = total-k;
+				if( n>total-k )
+				{
+					if( strict ) goto done;
+					n = total-k;
+				}
 				while( n-- ) litlen.len[k++] = prev;
 			}
 			else
 			{
 				n = sx_bits_read(b,sym==17?3:7)+(sym==17?3:11);
 				if( b->failed ) goto done;
-				if( n>total-k ) n = total-k;
+				if( n>total-k )
+				{
+					if( strict ) goto done;
+					n = total-k;
+				}
 				while( n-- ) litlen.len[k++] = 0;
 			}
 		}
 		sx_huff_free(&clen);
 
 		litlen.n = (int)hlit;
-		sx_huff_build(&litlen);
+		if( !sx_huff_build(&litlen,strict) ) goto done;
 		if( !sx_huff_init(&dist) ) goto done;
 		for( k=0; k<hdist; k++ ) dist.len[k] = litlen.len[hlit+k];
 		dist.n = (int)hdist;
-		sx_huff_build(&dist);
+		if( !sx_huff_build(&dist,strict) ) goto done;
 	}
 	else
 		goto done;
 
-	if( type==1 )
-	{
-		sx_huff_build(&litlen);
-		sx_huff_build(&dist);
-	}
-
 	for(;;)
 	{
-		sym = sx_huff_decode(&litlen,b);
+		sym = sx_huff_decode(pl,b);
 		if( sym<0 ) goto done;
 		if( sym<256 )
 		{
-			sx_emit(o,(BYTE)sym);
+			if( !sx_emit(o,(BYTE)sym) ) goto done;
 		}
 		else if( sym==256 )
 			break;
@@ -230,17 +270,15 @@ static bool sx_huffman_block( SitxBits *b, SitxOut *o, DWORD type,
 			if( li<0 || li>=29 ) goto done;
 			ln = SX_LEN_BASE[li] + (int)sx_bits_read(b,SX_LEN_EXTRA[li]);
 			if( b->failed ) goto done;
-			ds = sx_huff_decode(&dist,b);
+			ds = sx_huff_decode(pd,b);
 			if( ds<0 || ds>=30 ) goto done;
 			distv = SX_DIST_BASE[ds] + sx_bits_read(b,SX_DIST_EXTRA[ds]);
 			if( b->failed || distv==0 || distv>o->winpos ) goto done;
 			while( ln-- > 0 )
 			{
-				BYTE by;
-				if( o->winpos==0xFFFFFFFF ) goto done;
-				by = o->win[(o->winpos-distv) & (SITX_WSIZE-1)];
-				sx_emit(o,by);
-				if( o->winpos>=o->limit && o->limit ) { *stopped=true; break; }
+				BYTE by = o->win[(o->winpos-distv) & (SITX_WSIZE-1)];
+				if( !sx_emit(o,by) ) goto done;
+				if( o->limit && o->winpos>=o->limit ) { *stopped=true; break; }
 			}
 			if( *stopped ) break;
 		}
@@ -248,28 +286,31 @@ static bool sx_huffman_block( SitxBits *b, SitxOut *o, DWORD type,
 	}
 	ok = true;
 done:
+	if( pl==&litlen ) sx_huff_free(&litlen);
+	if( pd==&dist ) sx_huff_free(&dist);
 	sx_huff_free(&clen);
-	sx_huff_free(&litlen);
-	sx_huff_free(&dist);
 	return ok;
 }
 
-bool SitxInflate( const BYTE *src, DWORD srclen,
-				  SitxDefWriteFn write, void *ctx, DWORD maxOut )
+bool SitxInflateEx( const BYTE *src, DWORD srclen,
+					SitxDefWriteFn write, void *ctx, DWORD maxOut,
+					bool strict, bool exact )
 {
 	SitxBits b;
 	SitxOut o;
+	SitxFixedTables fixed;
 	bool final = false;
+	DWORD blockCount = 0, dynamicCount = 0;
 
 	if( !src || !write || !srclen ) return false;
 	b.d = src; b.len = srclen; b.pos = 0; b.failed = false;
-	memset( &o, 0, sizeof(o) );
-	o.write = write; o.ctx = ctx; o.limit = maxOut;
+	memset(&o,0,sizeof(o));
+	o.write = write; o.ctx = ctx; o.limit = maxOut; o.exact = exact;
 
 	while( !final )
 	{
 		DWORD type;
-		if( b.failed ) return false;
+		if( b.failed || ++blockCount>SITX_MAX_BLOCKS ) return false;
 		final = sx_bits_read(&b,1)!=0;
 		type = sx_bits_read(&b,2);
 		if( b.failed ) return false;
@@ -288,20 +329,27 @@ bool SitxInflate( const BYTE *src, DWORD srclen,
 			{
 				byte = b.pos >> 3;
 				if( byte>=b.len ) return false;
-				sx_emit(&o,src[(DWORD)byte]);
+				if( !sx_emit(&o,src[(DWORD)byte]) ) return false;
 				b.pos += 8;
 				if( o.limit && o.winpos>=o.limit ) { final=true; break; }
 			}
 			continue;
 		}
 		if( type==3 ) return false;
+		if( type==2 && ++dynamicCount>SITX_MAX_DYNAMIC_BLOCKS ) return false;
 		{
 			bool stopped;
-			if( !sx_huffman_block(&b,&o,type,&stopped) ) return false;
+			if( !sx_huffman_block(&b,&o,type,&stopped,&fixed,strict) ) return false;
 			if( stopped ) final = true;
 		}
 	}
-	if( maxOut && o.winpos!=maxOut ) return false;
-	if( o.used ) write( o.ctx, o.buf, o.used );
+	if( exact ? o.winpos!=maxOut : (maxOut && o.winpos!=maxOut) ) return false;
+	if( o.used && !write(ctx,o.buf,o.used) ) return false;
 	return true;
+}
+
+bool SitxInflate( const BYTE *src, DWORD srclen,
+				  SitxDefWriteFn write, void *ctx, DWORD maxOut )
+{
+	return SitxInflateEx(src,srclen,write,ctx,maxOut,false,maxOut!=0);
 }
