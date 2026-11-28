@@ -1337,8 +1337,20 @@ VC4 still compiles every touched unit (16 dsp units, 49 unrar
 units, `sevenz/Aes.c`, `sevenz/Sha256.c`), and the x86 full build
 stays at 0 FAIL with the same 11 exports and the same import set.
 
-Four traps worth keeping:
+Five traps worth keeping:
 
+- **`cmd /c "prog.exe & echo RC=%errorlevel%"` does not report the
+  program's exit code.**  `%errorlevel%` is expanded when the line is
+  parsed, i.e. before `prog.exe` runs, so it echoes whatever the code
+  was on entry -- usually 0, which reads as a pass.  Run the program
+  and read `$LASTEXITCODE` (PowerShell) or put `%ERRORLEVEL%` on a
+  line of its own.  The same session produced a false "RC=0" this way
+  for a binary that actually exits 1.
+- **A test `.exe` is not rebuilt when only its linked `.obj` is.**
+  `SitxPpmdTest_vc4.exe` (15:04) still contained the pre-fix
+  `SitxPpmd_vc4.obj` that was rebuilt at 15:35, and faulted with
+  0xC0000005; the relinked `SitxPpmdTestNew_vc4.exe` passed.  Compare
+  the exe timestamp against the objects it links, not just the source.
 - **`Makefile.x64` (like every nmake here) tracks timestamps only.**
   After changing a *flag* (`/FI`, `/D`, `/Zc:`) or a header, delete
   `$(OUTDIR)\obj` and `$(OUTDIR)\unrar` or the old objects are silently
