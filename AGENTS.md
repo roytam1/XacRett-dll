@@ -4410,7 +4410,15 @@ and 13/18 StuffIt 5 banner fixtures pass; the other five are the password
 ones, which the harness cannot drive (`dlltest_noj.c` ignores `-p`).
 Classic fixtures remain 2/3 by the same harness limitation.
 
-Still to do: classic method 5 (LZAH) and StuffItX (`sitx/`, 7 codecs + PPMd
+Method 5 (LZAH) is in (`SitMethod5.cpp`): 4096-byte pre-filled window,
+314-leaf adaptive Huffman tree with promotion/rearrangement and rebuild at
+`0x8000`, static 64-symbol distance code + six low bits, MSB-first.
+Verified byte-exact on two mirror-encoded fixtures — `fixtures/stuffit/
+method5-small.sit` (35 B) and `method5-reconstruct.sit` (50,000 B, forces
+a tree rebuild).  The authentic fixtures use methods 0/13/15 and remain
+unchanged.
+
+Still to do: StuffItX (`sitx/`, 7 codecs + PPMd
 variant G + English dictionary).  Detailed maps for all three are in
 the 2026-11-28 subagent reports in the session history; the essential
 constants are also in `src-0.49.17/StuffIt/KI.README`.

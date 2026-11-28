@@ -181,8 +181,11 @@ bool SitDecodeFork( SitArchive *arc, const SitEntry *e, BYTE *out )
 	case 15:
 		ok = Sit15Decode( raw, e->complen, out, e->length );
 		break;
+	case 5:
+		ok = Sit5MethodDecode( raw, e->complen, out, e->length );
+		break;
 	default:
-		return false;	// method 5 is added in its own unit
+		return false;
 	}
 	if( !ok ) return false;
 	if( method!=15 && SitCrc16( out, e->length )!=e->crc ) return false;

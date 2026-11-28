@@ -84,6 +84,42 @@ bool SitRle90Decode( const BYTE *in, DWORD inlen, DWORD *inpos,
 	return true;
 }
 
+int SitCodeNextMsb( SitCode *c, SitMsbBits *b )
+{
+    int node = 0, guard = 0;
+    while( c->branch[0][node]!=c->branch[1][node] )
+    {
+        int bit = SitMsbBit(b);
+        int next;
+        if( b->fail || ++guard>SIT_CODE_NODES ) return -1;
+        next = c->branch[bit][node];
+        if( next<0 ) return -1;
+        node = next;
+    }
+    return c->branch[0][node];
+}
+
+// ---------------------------------------------------------------- MSB bits
+int SitMsbBit( SitMsbBits *b )
+{
+    DWORD byte;
+    int bit;
+    if( b->fail ) return 0;
+    byte = b->bitpos >> 3;
+    if( byte>=b->len ) { b->fail = true; return 0; }
+    bit = (b->data[byte] >> (7 - (b->bitpos & 7))) & 1;
+    b->bitpos++;
+    return bit;
+}
+
+DWORD SitMsbRead( SitMsbBits *b, int n )
+{
+    DWORD v = 0;
+    int i;
+    for( i=0; i<n; i++ ) v = (v<<1) | (DWORD)SitMsbBit(b);
+    return v;
+}
+
 // ---------------------------------------------------------------- prefixes
 void SitCodeInit( SitCode *c )
 {

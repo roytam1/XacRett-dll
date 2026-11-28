@@ -18,3 +18,14 @@ The expected member contents are the same public-domain test files used by
 the upstream RAR test suite; the AppleDouble `.bin` companions in the source
 repository hold the original data forks and can be used as byte-level
 oracles once extraction works.
+
+## Synthetic method-5 fixtures
+
+`method5-small.sit` (35 B) and `method5-reconstruct.sit` (50,000 B) are
+classic `.sit` archives with **method 5 (LZAH)** payloads built by a
+Python mirror encoder derived from the reference format description.
+They cover literals, a match into the pre-filled history with distance
+extra bits, an overlapping run, and the adaptive-tree reconstruction at
+frequency `0x8000` (the large fixture).  `.expected` holds the exact
+decompressed bytes; both decode byte-exact.  These are the only method-5
+fixtures available — the authentic CC0 archives use methods 0, 13 and 15.

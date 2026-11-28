@@ -334,6 +334,10 @@ SOURCE=.\StuffItCodec.cpp
 # Begin Source File
 
 SOURCE=.\Sit13.cpp
+SOURCE=.\SitMethod5.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\Sit15.cpp
 # End Source File
 # Begin Source File

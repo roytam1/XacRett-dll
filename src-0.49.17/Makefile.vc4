@@ -101,6 +101,7 @@ OBJS = \
     $(OBJDIR)\StuffItCodec.obj \
     $(OBJDIR)\Sit13.obj \
     $(OBJDIR)\Sit15.obj \
+    $(OBJDIR)\SitMethod5.obj \
     $(OBJDIR)\Sit5Tool.obj \
     $(OBJDIR)\Sit5Decode.obj \
     $(OBJDIR)\OpenArchive_OpenSit5.obj \
@@ -512,6 +513,9 @@ $(OBJDIR)\StuffItCodec.obj : StuffItCodec.cpp
 
 $(OBJDIR)\Sit13.obj : Sit13.cpp
 $(OBJDIR)\Sit15.obj : Sit15.cpp
+$(OBJDIR)\SitMethod5.obj : SitMethod5.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**

@@ -34,8 +34,14 @@ inverse BWT, final bzip2-style RLE, XOR randomization and the internal
 CRC32 (read but not verified, as in the reference).  This is the codec
 used by almost every real StuffIt 5 member.
 
-Not implemented yet: classic method 5 (LZAH) and StuffItX.  Their
-reference maps are in AGENTS.md.
+Method 5 (LZAH) is implemented in `SitMethod5.cpp`: 4096-byte pre-filled
+window, 314-leaf adaptive Huffman tree with frequency-sorted `nodes`
+array, promotion/rearrangement and reconstruction at `0x8000`, static
+64-symbol distance code plus six raw low bits, all MSB-first.  Verified
+byte-exact on two mirror-encoded fixtures (35 B and 50,000 B — the latter
+forces a tree reconstruction).
+
+Not implemented yet: StuffItX.  Its reference map is in AGENTS.md.
 
 Traps found: the directory-offset table must be heap-allocated (8192 x
 MAX_PATH on the stack overflows); a phantom directory

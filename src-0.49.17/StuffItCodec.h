@@ -39,6 +39,18 @@ struct SitLsbBits
     bool fail;
 };
 
+struct SitMsbBits
+{
+    const BYTE *data;
+    DWORD len;
+    DWORD bitpos;
+    bool fail;
+};
+int SitCodeNextMsb( SitCode *c, SitMsbBits *b );
+int SitMsbBit( SitMsbBits *b );
+DWORD SitMsbRead( SitMsbBits *b, int n );
+bool Sit5MethodDecode( const BYTE *src, DWORD srclen, BYTE *out, DWORD outlen );
+
 void SitCodeInit( SitCode *c );
 bool SitCodeAdd( SitCode *c, DWORD code, int len, int value, bool lowFirst );
 bool SitCodeFromLengths( SitCode *c, const unsigned char *lens,

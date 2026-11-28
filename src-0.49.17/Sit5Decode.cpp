@@ -362,6 +362,9 @@ bool Sit5DecodeFork( Sit5Archive *arc, const Sit5Entry *e, BYTE *out )
 	case 15:
 		ok = Sit15Decode( raw, e->complen, out, e->length );
 		break;
+	case 5:
+		ok = Sit5MethodDecode( raw, e->complen, out, e->length );
+		break;
 	default:
 		ok = false;
 		break;
