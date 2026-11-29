@@ -6948,6 +6948,9 @@ l_417213:
  * Deviations: div-by-zero: direct `/` with comment (0x4172D5 site);
  * x86 div would also #DE on quotient overflow, model-kept in range.
  */
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", on)
+#endif
 void d4vc_ppm_list_update_32(dec4v_ctx *c, unsigned int sym)
 {
     unsigned int t0 = 0;    /* t0/ax/ah/al scratch */

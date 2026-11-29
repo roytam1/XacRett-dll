@@ -6050,6 +6050,9 @@ l_416805:
 /* retn */ return (eax_ & 0xFFu);
 }
 /* write is xor at ). Exit t0 = table-entry pointer, or 0. */
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", on)
+#endif
 unsigned int d3uc_lookup_model_entry(dec3w_ctx *c)
 {
 unsigned int eax_ = 0;
