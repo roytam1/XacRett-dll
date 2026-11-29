@@ -81,6 +81,12 @@
  */
 
 #include "zutil.h"
+/* VC4 CL 10.x miscompiles the optimized inflate loop on InstallShield
+ * chunked raw-Deflate streams (short/wrong output).  /Od is verified
+ * byte-exact and costs about 2.5 KiB in the DLL; VC6/x64 do not see it. */
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 #include "inftrees.h"
 #include "inflate.h"
 #include "inffast.h"
