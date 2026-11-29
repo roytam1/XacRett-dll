@@ -19,6 +19,8 @@ private:
 	// 書庫名保持
 	void setupNamePattern( const char* fname );
 	char m_arcNamePat[MAX_PATH*2];
+	char m_selfPath[MAX_PATH*2];
+	bool m_standalone;
 
 	// ファイルハンドル
 	bool openArc( int vol, const char* ext );

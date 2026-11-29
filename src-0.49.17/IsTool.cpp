@@ -1,6 +1,7 @@
 
 #include "stdafx.h"
 #include "IsTool.h"
+#include "IsCabValidate.h"
 #include "ZData/zdatas.h"
 
 
@@ -151,6 +152,11 @@ void CIsTool::setupNamePattern( const char* fname )
 {
 	fp         = NULL;
 	m_FileList = NULL;
+	m_standalone = false;
+	m_splitActive = false;
+	m_splitLeft = 0;
+	m_curVol = 0;
+	lstrcpyn( m_selfPath, fname, (int)sizeof(m_selfPath) );
 
 	strcpy( m_arcNamePat, fname );
 
@@ -171,7 +177,9 @@ bool CIsTool::openArc( int vol, const char* ext )
 
 	char tmp[MAX_PATH*3];
 	sprintf( tmp, "%s%d.%s", m_arcNamePat, vol, ext );
-	return (NULL != (fp=fopen( tmp, "rb" )));
+	fp = fopen( tmp, "rb" );
+	if( fp ) m_curVol = vol;
+	return fp != NULL;
 }
 
 void CIsTool::closeArc()
@@ -183,13 +191,26 @@ void CIsTool::closeArc()
 bool CIsTool::readHeader()
 {
 	bool ans = false;
-	if( openArc( 1, "hdr" ) )
+	if( !openArc( 1, "hdr" ) )
+	{
+		m_standalone = true;
+		fp = fopen( m_selfPath, "rb" );
+	}
+	if( fp )
 	{
 		// Header
 		iscab_header hdr;
-		if( sizeof(hdr) == fread( &hdr, 1, sizeof(hdr), fp ) )
+		long arcSize = 0;
+		if( fseek( fp, 0, SEEK_END ) == 0 ) arcSize = ftell( fp );
+		fseek( fp, 0, SEEK_SET );
+		if( arcSize >= (long)sizeof(hdr) &&
+		    sizeof(hdr) == fread( &hdr, 1, sizeof(hdr), fp ) )
 			if( hdr.Signature == 0x28635349 )
-				if( hdr.Version & 0x01000000 )
+				if( (hdr.Version & 0x01000000) &&
+				    hdr.cbCabDesc >= sizeof(iscab_desc) &&
+				    hdr.cbCabDesc <= 64UL*1024UL*1024UL &&
+				    hdr.ofsCabDesc <= (DWORD)arcSize &&
+				    hdr.cbCabDesc <= (DWORD)arcSize-hdr.ofsCabDesc )
 				{
 					if( (hdr.Version&0x0000ff00) < 0x6000 ) // Old Header
 						hdr.ofsCompData &=0x00000000ffffffff;
@@ -202,9 +223,16 @@ bool CIsTool::readHeader()
 					if( (int)hdr.cbCabDesc == fread( pdsc, 1, hdr.cbCabDesc, fp ) )
 					{
 						// DFT; Dirs & Files Table
-						char* dft = new char[pdsc->cbDFT];
+						char* dft = NULL;
+						if( pdsc->cbDFT >= 4 && pdsc->cbDFT <= 64UL*1024UL*1024UL &&
+						    pdsc->ofsDFT <= (DWORD)arcSize-hdr.ofsCabDesc &&
+						    pdsc->cbDFT <= (DWORD)arcSize-hdr.ofsCabDesc-pdsc->ofsDFT )
+							dft = new char[pdsc->cbDFT];
 						fseek( fp, hdr.ofsCabDesc + pdsc->ofsDFT, SEEK_SET );
-						if( (int)pdsc->cbDFT == fread( dft, 1, pdsc->cbDFT, fp ) )
+						if( dft && (int)pdsc->cbDFT == fread( dft, 1, pdsc->cbDFT, fp ) &&
+						    IsCabValidateDft( (const unsigned char*)dft, pdsc->cbDFT,
+						                      pdsc->cDirs, pdsc->cFiles, pdsc->ofsFilesDFT,
+						                      (hdr.Version&0x0000ff00) >= 0x6000 ) )
 						{
 #define DirName(_i)   (dft+((DWORD*)dft)[(_i)])
 #define FileDesc5(_i) ((iscab_file5*)(dft+((DWORD*)(dft+pdsc->ofsFilesDFT))[(_i)]))
@@ -224,7 +252,7 @@ bool CIsTool::readHeader()
 									if( (f->DescStatus & DESC_INVALID)
 									 || (f->LinkFlags & LINK_PREV)
 									 || (f->ofsData==0) )
-										continue;
+											continue;
 
 									m_FileList[j].cbExpanded   = f->cbExpanded;
 									m_FileList[j].cbCompressed = f->cbCompressed;
@@ -234,10 +262,10 @@ bool CIsTool::readHeader()
 									m_FileList[j].time         = f->FatTime;
 									m_FileList[j].cmprs        = (f->DescStatus&DESC_COMPRESSED)!=0;
 									m_FileList[j].crypt        = (f->DescStatus&DESC_ENCRYPTED)!=0;
-									strcpy( m_FileList[j].name, DirName(f->DirIndex) );
-									if( m_FileList[j].name[0] )
-										strcat( m_FileList[j].name, "\\" );
-									strcat( m_FileList[j].name, FileName(f) );
+									m_FileList[j].split        = false; /* IS5-only split reader */
+									if( !IsCabMakePath( m_FileList[j].name, MAX_PATH,
+									                   DirName((WORD)f->DirIndex), FileName(f) ) )
+										continue;
 
 									j++;
 								}
@@ -252,7 +280,7 @@ bool CIsTool::readHeader()
 									f = FileDesc5(i);
 									if( (f->DescStatus & DESC_INVALID) 
 									 || (f->ofsData==0) )
-										continue;
+											continue;
 
 									m_FileList[j].cbExpanded   = f->cbExpanded;
 									m_FileList[j].cbCompressed = f->cbCompressed;
@@ -262,10 +290,10 @@ bool CIsTool::readHeader()
 									m_FileList[j].time         = f->FatTime;
 									m_FileList[j].cmprs        = (f->DescStatus&DESC_COMPRESSED)!=0;
 									m_FileList[j].crypt        = (f->DescStatus&DESC_ENCRYPTED)!=0;
-									strcpy( m_FileList[j].name, DirName(f->DirIndex) );
-									if( m_FileList[j].name[0] )
-										strcat( m_FileList[j].name, "\\" );
-									strcat( m_FileList[j].name, FileName(f) );
+									m_FileList[j].split        = (f->DescStatus&DESC_SPLIT)!=0;
+									if( !IsCabMakePath( m_FileList[j].name, MAX_PATH,
+									                   DirName((WORD)f->DirIndex), FileName(f) ) )
+										continue;
 
 									j++;
 								}
@@ -334,15 +362,29 @@ bool CIsTool::extractAll()
 		wp=fopen( outpath, "wb" );
 
 		m_sizeLimit = (int)m_FileList[i].cbCompressed;
-		if( (unsigned int)m_FileList[i].ofsData < (unsigned int)ftell(fp) )
-			if( !openArc( m_nextVol++, "cab" ) )
+		if( m_FileList[i].split )
+		{
+			if( !beginSplit( m_FileList[i] ) )
+			{
+				if( wp ) fclose( wp );
+				remove( outpath );
 				break;
-		fseek( fp, (int)m_FileList[i].ofsData, SEEK_SET );
+			}
+		}
+		else
+		{
+			if( (unsigned int)m_FileList[i].ofsData < (unsigned int)ftell(fp) )
+				if( !openArc( m_nextVol++, "cab" ) )
+					break;
+			fseek( fp, (int)m_FileList[i].ofsData, SEEK_SET );
+		}
 
 		if( m_FileList[i].cmprs )
 			decompress();
 		else
 			directCopy( m_FileList[i].crypt );
+		m_splitActive = false;
+		m_splitLeft = 0;
 
 		if( wp )
 			fclose( wp );
@@ -392,11 +434,71 @@ void CIsTool::decompress()
 bool CIsTool::readInit()
 {
 	m_nextVol = 2;
+	m_splitActive = false;
+	m_splitLeft = 0;
+	if( m_standalone )
+	{
+		fp = fopen( m_selfPath, "rb" );
+		if( fp ) m_curVol = 1;
+		return fp != NULL;
+	}
 	return openArc( 1, "cab" );
+}
+
+bool CIsTool::beginSplit( const fileInf& f )
+{
+	unsigned char rec[12];
+	DWORD lastOff, lastComp;
+	if( !fp || m_curVol < 1 || f.cbCompressed <= 0 || f.cbCompressed > 0x7FFFFFFF ) return false;
+	if( fseek( fp, 0x30, SEEK_SET ) || fread( rec, 1, 12, fp ) != 12 )
+		return false;
+	lastOff  = (DWORD)rec[0] | ((DWORD)rec[1]<<8) | ((DWORD)rec[2]<<16) | ((DWORD)rec[3]<<24);
+	lastComp = (DWORD)rec[8] | ((DWORD)rec[9]<<8) | ((DWORD)rec[10]<<16) | ((DWORD)rec[11]<<24);
+	if( !lastComp || lastComp > f.cbCompressed ) return false;
+	if( fseek( fp, (int)lastOff, SEEK_SET ) ) return false;
+	m_sizeLimit = (int)f.cbCompressed;
+	m_splitLeft = (int)lastComp;
+	m_splitActive = true;
+	m_nextVol = m_curVol + 1;
+	return true;
+}
+
+int CIsTool::readSplitArc( void* buf, int siz )
+{
+	unsigned char* out = (unsigned char*)buf;
+	int total = 0;
+	while( total < siz && m_sizeLimit > 0 )
+	{
+		unsigned char rec[12];
+		DWORD firstOff, firstComp;
+		int want, got;
+		if( !fp || m_splitLeft <= 0 ) return -1;
+		want = m_splitLeft < m_sizeLimit ? m_splitLeft : m_sizeLimit;
+		if( want > siz-total ) want = siz-total;
+		got = (int)fread( out+total, 1, want, fp );
+		if( got <= 0 ) return -1;
+		total += got;
+		m_sizeLimit -= got;
+		m_splitLeft -= got;
+		if( m_splitLeft == 0 && m_sizeLimit > 0 )
+		{
+			if( !openArc( m_nextVol++, "cab" ) ) return -1;
+			if( fseek( fp, 0x24, SEEK_SET ) || fread( rec, 1, 12, fp ) != 12 )
+				return -1;
+			firstOff  = (DWORD)rec[0] | ((DWORD)rec[1]<<8) | ((DWORD)rec[2]<<16) | ((DWORD)rec[3]<<24);
+			firstComp = (DWORD)rec[8] | ((DWORD)rec[9]<<8) | ((DWORD)rec[10]<<16) | ((DWORD)rec[11]<<24);
+			if( !firstComp || firstComp > (DWORD)m_sizeLimit ) return -1;
+			if( fseek( fp, (int)firstOff, SEEK_SET ) ) return -1;
+			m_splitLeft = (int)firstComp;
+		}
+	}
+	return total;
 }
 
 int CIsTool::readArc( void* buf, int siz )
 {
+	if( m_splitActive )
+		return readSplitArc( buf, siz );
 	// 圧縮後サイズ分に既に読み出している
 	if( m_sizeLimit<=0 )
 		return 0;

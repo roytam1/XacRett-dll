@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "OpenIs.h"
+#include "IsCabValidate.h"
 
 #pragma pack(1)
 
@@ -136,6 +137,8 @@ void COpenIs::setupNamePattern( const char* fname )
 {
 	fp         = NULL;
 	m_FileList = NULL;
+	m_standalone = false;
+	lstrcpyn( m_selfPath, fname, (int)sizeof(m_selfPath) );
 
 	strcpy( m_arcNamePat, fname );
 
@@ -152,13 +155,26 @@ void COpenIs::setupNamePattern( const char* fname )
 bool COpenIs::readHeader()
 {
 	bool ans = false;
-	if( openArc( 1, "hdr" ) )
+	if( !openArc( 1, "hdr" ) )
+	{
+		m_standalone = true;
+		fp = fopen( m_selfPath, "rb" );
+	}
+	if( fp )
 	{
 		// Header
 		iscab_header hdr;
-		if( sizeof(hdr) == fread( &hdr, 1, sizeof(hdr), fp ) )
+		long arcSize = 0;
+		if( fseek( fp, 0, SEEK_END ) == 0 ) arcSize = ftell( fp );
+		fseek( fp, 0, SEEK_SET );
+		if( arcSize >= (long)sizeof(hdr) &&
+		    sizeof(hdr) == fread( &hdr, 1, sizeof(hdr), fp ) )
 			if( hdr.Signature == 0x28635349 )
-				if( hdr.Version & 0x01000000 )
+				if( (hdr.Version & 0x01000000) &&
+				    hdr.cbCabDesc >= sizeof(iscab_desc) &&
+				    hdr.cbCabDesc <= 64UL*1024UL*1024UL &&
+				    hdr.ofsCabDesc <= (DWORD)arcSize &&
+				    hdr.cbCabDesc <= (DWORD)arcSize-hdr.ofsCabDesc )
 				{
 					if( (hdr.Version&0x0000ff00) < 0x6000 ) // Old Header
 						hdr.ofsCompData &=0x00000000ffffffff;
@@ -171,9 +187,16 @@ bool COpenIs::readHeader()
 					if( (int)hdr.cbCabDesc == fread( pdsc, 1, hdr.cbCabDesc, fp ) )
 					{
 						// DFT; Dirs & Files Table
-						char* dft = new char[pdsc->cbDFT];
+						char* dft = NULL;
+						if( pdsc->cbDFT >= 4 && pdsc->cbDFT <= 64UL*1024UL*1024UL &&
+						    pdsc->ofsDFT <= (DWORD)arcSize-hdr.ofsCabDesc &&
+						    pdsc->cbDFT <= (DWORD)arcSize-hdr.ofsCabDesc-pdsc->ofsDFT )
+							dft = new char[pdsc->cbDFT];
 						fseek( fp, hdr.ofsCabDesc + pdsc->ofsDFT, SEEK_SET );
-						if( (int)pdsc->cbDFT == fread( dft, 1, pdsc->cbDFT, fp ) )
+						if( dft && (int)pdsc->cbDFT == fread( dft, 1, pdsc->cbDFT, fp ) &&
+						    IsCabValidateDft( (const unsigned char*)dft, pdsc->cbDFT,
+						                      pdsc->cDirs, pdsc->cFiles, pdsc->ofsFilesDFT,
+						                      (hdr.Version&0x0000ff00) >= 0x6000 ) )
 						{
 #define DirName(_i)   (dft+((DWORD*)dft)[(_i)])
 #define FileDesc5(_i) ((iscab_file5*)(dft+((DWORD*)(dft+pdsc->ofsFilesDFT))[(_i)]))
@@ -194,7 +217,7 @@ bool COpenIs::readHeader()
 									if( (f->DescStatus & DESC_INVALID)
 									 || (f->LinkFlags & LINK_PREV)
 									 || (f->ofsData==0) )
-										continue;
+											continue;
 
 									m_FileList[j].cbExpanded   = f->cbExpanded;
 									m_FileList[j].cbCompressed = f->cbCompressed;
@@ -204,10 +227,9 @@ bool COpenIs::readHeader()
 									m_FileList[j].time         = f->FatTime;
 									m_FileList[j].cmprs        = (f->DescStatus&DESC_COMPRESSED)!=0;
 									m_FileList[j].crypt        = (f->DescStatus&DESC_ENCRYPTED)!=0;
-									strcpy( m_FileList[j].name, DirName(f->DirIndex) );
-									if( m_FileList[j].name[0] )
-										strcat( m_FileList[j].name, "\\" );
-									strcat( m_FileList[j].name, FileName(f) );
+									if( !IsCabMakePath( m_FileList[j].name, MAX_PATH,
+									                   DirName((WORD)f->DirIndex), FileName(f) ) )
+										continue;
 
 									j++;
 								}
@@ -222,7 +244,7 @@ bool COpenIs::readHeader()
 									f = FileDesc5(i);
 									if( (f->DescStatus & DESC_INVALID) 
 									 || (f->ofsData==0) )
-										continue;
+											continue;
 
 									m_FileList[j].cbExpanded   = f->cbExpanded;
 									m_FileList[j].cbCompressed = f->cbCompressed;
@@ -232,10 +254,9 @@ bool COpenIs::readHeader()
 									m_FileList[j].time         = f->FatTime;
 									m_FileList[j].cmprs        = (f->DescStatus&DESC_COMPRESSED)!=0;
 									m_FileList[j].crypt        = (f->DescStatus&DESC_ENCRYPTED)!=0;
-									strcpy( m_FileList[j].name, DirName(f->DirIndex) );
-									if( m_FileList[j].name[0] )
-										strcat( m_FileList[j].name, "\\" );
-									strcat( m_FileList[j].name, FileName(f) );
+									if( !IsCabMakePath( m_FileList[j].name, MAX_PATH,
+									                   DirName((WORD)f->DirIndex), FileName(f) ) )
+										continue;
 
 									j++;
 								}

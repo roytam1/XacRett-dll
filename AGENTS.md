@@ -4337,6 +4337,45 @@ truncation, payload flip, junk) refuse loud with no output and no hang;
 VC6 full build 0 FAIL and the other providers (ZIP m10 DCL, 7z, RAR,
 CAB LZX, UHARC, tar, GCA) still extract.  VC4 compiles all three units.
 
+## InstallShield 5 standalone cabinets -- DONE
+
+The existing type-25 IScab provider (`CIsTool` / `COpenIs`, i5comp/i6comp
+lineage) now opens a standalone `DATA1.CAB` without a separate `.hdr`.
+`IsType` accepts `hdr` and `cab`; `readHeader` first tries `<base>1.hdr`,
+then falls back to the exact input path.  The standard MSCF CAB provider
+is unaffected because the IScab `Check` still requires `ISc(`.
+
+Format facts verified on `fixtures/is5/` (the `ICA16` sample, 1998-06-25):
+
+- common header 20 bytes; IS5 volume header 40 bytes at +0x14.  The
+  descriptor is at `ofsCabDesc` (0x200 here), and the DFT at
+  `ofsCabDesc + ofsDFT`.  IS5 file records are 42 bytes behind a DWORD
+  offset list; IS6 records are contiguous 87-byte structures.
+- a split member uses the VOLUME header, not the file record: the last
+  part is `last_file_offset` / `last_file_size_compressed` at +0x30/+0x38,
+  and the next volume's first part is `first_file_offset` /
+  `first_file_size_compressed` at +0x24/+0x2C.  `Netcpw.dll` is 5,549
+  compressed bytes at the end of DATA1 plus 369 bytes at DATA2+0x200;
+  concatenate them before ZData sees the stream.
+- `IsCabValidate.h` checks descriptor/DFT ranges, counts, every directory
+  and file-record offset, every name offset and the combined path length
+  before the legacy parser dereferences anything.  Seven malformed mutants
+  (truncation, bad descriptor/DFT/file count, bad file/name offset) refuse
+  without a crash or hang.
+
+VC4 trap: CL 10.x at /O2 miscompiles `zlib/inflate.c` on these chunked
+raw-Deflate streams -- 28 of 40 members came out short/wrong, while VC6
+was exact.  `/Od` on IsTool.cpp and ZData changed nothing; `/Od` on
+inflate.c fixed all 40 and costs only about 2.5 KiB in the DLL.  The
+guarded pragma is in `zlib/inflate.c`; VC6/x64 never see it.
+
+Verified: all 40 members / 2,890,940 bytes are byte-identical to an
+independent Python reader (u16LE chunk length + raw Deflate) on VC6, VC4
+and Win64.  Standard CAB LZX, ZIP (`aida64.zip`, `platform.ja`), all nine
+`gmud-*` UHARC fixtures and the three tracked StuffItX fixtures still
+match.  Reference study used the GPL `unshield` tree in TEMP; no unshield
+source is vendored.
+
 ## UHARC static tables are compressed too
 
 The UHARC cores carried 269,519 bytes of `const` ROM/DGROUP images and

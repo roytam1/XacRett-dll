@@ -23,7 +23,7 @@ public:
 	CIsTool() : CTool( "InstallShield-Cab Extract" ){}
 
 	bool IsType( const char* ext )
-		{return 0==stricmp(ext,"hdr");}
+		{return 0==stricmp(ext,"hdr") || 0==stricmp(ext,"cab");}
 
 	bool Check( const char* fname, unsigned long fsize );
 	bool Extract( const char* fname, const char* ddir );
@@ -40,12 +40,20 @@ private:
 	// マルチボリュームからの読み出しをカプセル化
 	int m_nextVol;
 	int m_sizeLimit;
+	int m_curVol;
+	int m_splitLeft;
+	bool m_splitActive;
 	bool readInit();
 	int readArc( void* buf, int siz );
+	struct fileInf;
+	bool beginSplit( const fileInf& f );
+	int readSplitArc( void* buf, int siz );
 
 	// 書庫名保持
 	void setupNamePattern( const char* fname );
 	char m_arcNamePat[MAX_PATH*2];
+	char m_selfPath[MAX_PATH*2];
+	bool m_standalone;
 
 	// ファイルハンドル
 	bool openArc( int vol, const char* ext );
@@ -61,7 +69,7 @@ private:
 		__int64 ofsData;        //データ位置
 		DWORD   attr;           //属性
 		WORD    date, time;     //日時
-		bool    cmprs, crypt;   //圧縮?暗号化?
+		bool    cmprs, crypt, split;   //圧縮?暗号化?
 	};
 	fileInf* m_FileList;
 	int m_FileNum;
