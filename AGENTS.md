@@ -1443,6 +1443,11 @@ Portable source fixes this forced (each verified VC6-clean):
 - `std::string` uses qualified where a TU also has `using namespace
   std;` (XacRett.cpp:17 plus yz32lib.h's `using std::string;` reads
   as C2872 ambiguous on VC4).
+- DEC Alpha MSVC4 reports C2593 `operator +` ambiguous for
+  `std::string + std::string` (GcaSDK/gca_crypt.cpp:178; the
+  `+ "Header"` form is fine).  Build the key into a named
+  `std::string` and use `+=` instead of `operator+` -- same bytes
+  on every toolchain (VC6/VC4/Win64 GCA fixtures still match).
 - `std::vector<yzFileStat>` needs a default ctor under STLport's
   eager member instantiation (C2512): trivial ones added (yz32lib,
   yz32lib_v1.h).

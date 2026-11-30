@@ -175,12 +175,19 @@ static std::string gcaSpellOrDefault(const std::string& spell)
 
 std::string gcaCryptPayloadKey(const std::string& spell, const std::string& name)
 {
-    return gcaSpellOrDefault(spell) + name;
+    // Avoid operator+ here: the DEC Alpha edition of MSVC 4.x reports an
+    // ambiguous overload for string + string, while string + const char*
+    // is fine.  Explicit append has the same result on every toolchain.
+    std::string key(gcaSpellOrDefault(spell));
+    key += name;
+    return key;
 }
 
 std::string gcaCryptDirKey(const std::string& spell)
 {
-    return gcaSpellOrDefault(spell) + "Header";
+    std::string key(gcaSpellOrDefault(spell));
+    key += "Header";
+    return key;
 }
 
 std::string gcaCryptSolidKey(const std::string& spell)
