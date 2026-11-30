@@ -105,7 +105,7 @@
 #endif
 
 /* force no inlining */
-#if defined(_MSC_VER) && (_MSC_VER >= 1300) /* VC6 port: no __declspec(noinline) */
+#if defined(_MSC_VER) && (_MSC_VER >= 1300) && !defined(_M_ALPHA) /* VC6 port: no __declspec(noinline) */
 #  define FORCE_NOINLINE static __declspec(noinline)
 #else
 #  if defined(__GNUC__) || defined(__ICCARM__)
