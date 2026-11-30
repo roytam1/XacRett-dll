@@ -345,7 +345,7 @@ MY_CPU_64BIT means that processor can work with 64-bit registers.
 #endif
 
 #ifdef _MSC_VER
-  #if _MSC_VER >= 1300
+  #if _MSC_VER >= 1300 && !defined(_M_ALPHA)
     #define MY_CPU_pragma_pack_push_1   __pragma(pack(push, 1))
     #define MY_CPU_pragma_pop           __pragma(pack(pop))
   #else
@@ -404,7 +404,7 @@ MY_CPU_64BIT means that processor can work with 64-bit registers.
        | ( ( (UInt64)(v) >> 8 * 7 )                           ) \
        )
 
-#if defined(_MSC_VER) && (_MSC_VER >= 1300)
+#if defined(_MSC_VER) && (_MSC_VER >= 1300) && !defined(_M_ALPHA)
 
 #include <stdlib.h>
 
