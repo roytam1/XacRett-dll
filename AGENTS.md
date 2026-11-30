@@ -1448,6 +1448,15 @@ Portable source fixes this forced (each verified VC6-clean):
   `+ "Header"` form is fine).  Build the key into a named
   `std::string` and use `+=` instead of `operator+` -- same bytes
   on every toolchain (VC6/VC4/Win64 GCA fixtures still match).
+- DEC Alpha MSVC4 also hits C1056 (macro expansion space) on
+  `unsqx/crypt/aes/aestab.c:229`, where `isb_data(v3)` expands four
+  256-entry formula lists in one declaration.  The five enabled
+  four-table declarations (`ft_tab`, `fl_tab`, `it_tab`, `il_tab`,
+  `im_tab`) are now literal `uint32_t` values; regenerate by
+  compiling a tiny program that includes `aestab.c` and prints the
+  arrays, then diff against the old macros (verified byte-identical,
+  both 66930 bytes, sha256 `6A7B96DA..`).  VC6/VC4/Win64 compile
+  clean and the SQX matrix has no MISSING/BYTES-DIFFER.
 - `std::vector<yzFileStat>` needs a default ctor under STLport's
   eager member instantiation (C2512): trivial ones added (yz32lib,
   yz32lib_v1.h).
