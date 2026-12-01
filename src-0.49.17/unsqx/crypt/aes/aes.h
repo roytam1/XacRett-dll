@@ -32,47 +32,24 @@
 #ifndef _AES_H
 #define _AES_H
 
+/* SQX only needs AES-128 block decryption of a key derived from MD5.
+   The cipher itself now lives in wzaes (public domain) and is shared with
+   ZIP/EGG, 7zAES and RAR; these names are kept so sqx_dec.c/arcio.c and
+   ArcStruct do not need to change. */
 #include "uitypes.h"
-
-/*  BLOCK_SIZE is in BYTES: 16, 24, 32 or undefined for aes.c and 16, 20, 
-    24, 28, 32 or undefined for aespp.c.  When left undefined a slower 
-    version that provides variable block length is compiled.    
-*/
-
-#define BLOCK_SIZE  16
-
-/* key schedule length (in 32-bit words)    */
-
-#if !defined(BLOCK_SIZE)
-#define KS_LENGTH   128
-#else
-#define KS_LENGTH   4 * BLOCK_SIZE
-#endif
+#include "../../../wzaes/wzaes.h"
 
 #if defined(__cplusplus)
 extern "C"
 {
 #endif
 
-typedef uint16_t    aes_fret;   /* type for function return value       */
-#define aes_bad     0           /* bad function return value            */
-#define aes_good    1           /* good function return value           */
-#ifndef AES_DLL                 /* implement normal or DLL functions    */
-#define aes_rval    aes_fret
-#else
-#define aes_rval    aes_fret __declspec(dllexport) _stdcall
-#endif
+typedef uint16_t aes_fret;
+#define aes_bad 0
+#define aes_good 1
+#define aes_rval aes_fret
 
-typedef struct                      /* the AES context for encryption   */
-{   uint32_t    k_sch[KS_LENGTH];   /* the encryption key schedule      */
-    uint32_t    n_rnd;              /* the number of cipher rounds      */
-    uint32_t    n_blk;              /* the number of bytes in the state */
-} aes_ctx;
-
-aes_rval aes_blk_len(unsigned int blen, aes_ctx cx[1]);
-
-aes_rval aes_enc_key(const unsigned char in_key[], unsigned int klen, aes_ctx cx[1]);
-aes_rval aes_enc_blk(const unsigned char in_blk[], unsigned char out_blk[], const aes_ctx cx[1]);
+typedef iz_aesblk aes_ctx;
 
 aes_rval aes_dec_key(const unsigned char in_key[], unsigned int klen, aes_ctx cx[1]);
 aes_rval aes_dec_blk(const unsigned char in_blk[], unsigned char out_blk[], const aes_ctx cx[1]);

@@ -26,6 +26,20 @@ typedef struct {
     unsigned stream_pos;
     iz_hmac mac;
 } iz_wzaes;
+/* Shared AES block cipher.  The per-container code (SQX, 7z, RAR) supplies
+   its own key derivation and mode; this gives it only the two directions of
+   the raw 16-byte block primitive, for AES-128/192/256.  The expanded keys
+   are kept in the same byte order as iz_wzaes so the AES-NI path can reuse
+   them. */
+typedef struct {
+    unsigned char enc[240], dec[240];
+    unsigned rounds;
+} iz_aesblk;
+int  iz_aesblk_init(iz_aesblk *ctx, const unsigned char *key, unsigned keylen);
+void iz_aesblk_encrypt(const iz_aesblk *ctx, const unsigned char in[16],
+                       unsigned char out[16]);
+void iz_aesblk_decrypt(const iz_aesblk *ctx, const unsigned char in[16],
+                       unsigned char out[16]);
 /* AE-3 uses PBKDF2-HMAC-SHA256, domain-separated HKDF, AES-256-GCM. */
 typedef struct {
     iz_wzaes aes;

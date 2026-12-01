@@ -290,10 +290,7 @@ OBJS = \
     $(OBJDIR)\yz32lib_yz32lib_v1.obj \
     $(OBJDIR)\ZData_zdata.obj \
     $(OBJDIR)\unsqx_crypt_aes_aes_c.obj \
-    $(OBJDIR)\unsqx_crypt_aes_aescrypt.obj \
-    $(OBJDIR)\unsqx_crypt_aes_aeskey.obj \
-    $(OBJDIR)\unsqx_crypt_aes_aestab.obj \
-    $(OBJDIR)\unsqx_crypt_bf_bf_crypt.obj \
+                $(OBJDIR)\unsqx_crypt_bf_bf_crypt.obj \
     $(OBJDIR)\unsqx_crypt_md5c.obj \
     $(OBJDIR)\libbzip2_bzlib.obj \
     $(OBJDIR)\libbzip2_crctable.obj \
@@ -316,8 +313,7 @@ OBJS = \
     $(OBJDIR)\zstd_decompress_zstd_ddict.obj \
     $(OBJDIR)\zstd_decompress_zstd_decompress.obj \
     $(OBJDIR)\zstd_decompress_zstd_decompress_block.obj \
-    $(OBJDIR)\sevenz_Aes.obj \
-    $(OBJDIR)\sevenz_Bcj2.obj \
+        $(OBJDIR)\sevenz_Bcj2.obj \
     $(OBJDIR)\sevenz_Bra.obj \
     $(OBJDIR)\sevenz_Bra86.obj \
     $(OBJDIR)\sevenz_CpuArch.obj \
@@ -1103,15 +1099,6 @@ $(OBJDIR)\ZData_zdata.obj : ZData\zdata.c
 $(OBJDIR)\unsqx_crypt_aes_aes_c.obj : unsqx\crypt\aes\aes_c.c
 	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
 
-$(OBJDIR)\unsqx_crypt_aes_aescrypt.obj : unsqx\crypt\aes\aescrypt.c
-	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
-
-$(OBJDIR)\unsqx_crypt_aes_aeskey.obj : unsqx\crypt\aes\aeskey.c
-	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
-
-$(OBJDIR)\unsqx_crypt_aes_aestab.obj : unsqx\crypt\aes\aestab.c
-	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
-
 $(OBJDIR)\unsqx_crypt_bf_bf_crypt.obj : unsqx\crypt\bf\bf_crypt.c
 	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
 
@@ -1179,9 +1166,6 @@ $(OBJDIR)\zstd_decompress_zstd_decompress.obj : zstd\decompress\zstd_decompress.
 	$(CC) $(CFLAGS) /Fo$@ $**
 
 $(OBJDIR)\zstd_decompress_zstd_decompress_block.obj : zstd\decompress\zstd_decompress_block.c
-	$(CC) $(CFLAGS) /Fo$@ $**
-
-$(OBJDIR)\sevenz_Aes.obj : sevenz\Aes.c
 	$(CC) $(CFLAGS) /Fo$@ $**
 
 $(OBJDIR)\sevenz_Bcj2.obj : sevenz\Bcj2.c

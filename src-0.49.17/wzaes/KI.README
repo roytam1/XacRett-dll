@@ -20,6 +20,14 @@ wzaes/ - WinZip AES (AE-1/AE-2) primitives for ZIP method 99.
   ae3_impl.h: AE-3 (AES-256-GCM) internals, compiled but unused;
     AE-3 is not a ZIP method and is not wired up.
 
+  Shared AES core: iz_aesblk in wzaes.h supplies AES-128/192/256 key
+    expansion plus encrypt/decrypt of one 16-byte block.  It is now the
+    only AES cipher in the DLL: SQX, 7zAES and RAR3/5 wrap it with their
+    own KDF and mode.  sevenz/Aes.c, the unsqx aescrypt/aeskey/aestab
+    units and the unrar Rijndael tables are no longer compiled.  The
+    AES-NI path here is GCC/Clang x86_64 only, so on our MSVC builds all
+    four formats use the same portable C core.
+
 VC6 port fixes (in wzaes.c, documented inline, behaviour-neutral):
   - `#include "izsha1.h"` added (was implicit-decl C4013 warnings).
   - `NOCRYPT` before `<windows.h>`: VC6's windows.h pulls in an

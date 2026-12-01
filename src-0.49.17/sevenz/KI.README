@@ -117,6 +117,11 @@ forward compatible, so only the output length is checked.  Verified
 against the coder record in a real 7-Zip 19.00+zstd archive
 (workarea root `7z-zstd.7z`, `Method = BCJ 04F71101`).
 
+AES consolidation: sevenz/Aes.c is no longer compiled.  SevenZCore.cpp
+uses iz_aesblk from wzaes for the raw AES-256 block and keeps the CBC
+chaining locally.  The 7zAES KDF, UTF-16LE conversion and no-digest
+rules below are unchanged and still load bearing.
+
 7zAES: what actually has to be true (three bugs, all silent)
 ----------------------------------------------------------
 1. The KDF hashes the password as **UTF-16LE**, never the raw bytes

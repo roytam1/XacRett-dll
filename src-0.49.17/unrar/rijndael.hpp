@@ -1,53 +1,26 @@
 #ifndef _RIJNDAEL_H_
 #define _RIJNDAEL_H_
-
 /**************************************************************************
- * This code is based on Szymon Stefanek public domain AES implementation *
+ * RAR3/RAR5 AES-CBC.  The cipher itself is the shared wzaes block core;
+ * this class keeps only the RAR-side CBC state and IV handling, so the
+ * crypt3.cpp/crypt5.cpp call sites do not change.  Both implementations
+ * were public domain (Szymon Stefanek's Rijndael and the wzaes core).
  **************************************************************************/
 
-#define _MAX_KEY_COLUMNS (256/32)
-#define _MAX_ROUNDS      14
-#define MAX_IV_SIZE      16
+extern "C" {
+#include "../wzaes/wzaes.h"
+}
+
+#define MAX_IV_SIZE 16
 
 class Rijndael
-{ 
+{
   private:
-
-#ifdef USE_SSE
-#ifdef __GNUC__
-    __attribute__((target("aes")))
-#endif
-    void blockEncryptSSE(const byte *input,size_t numBlocks,byte *outBuffer);
-#ifdef __GNUC__
-    __attribute__((target("aes")))
-#endif
-    void blockDecryptSSE(const byte *input, size_t numBlocks, byte *outBuffer);
-
-    bool AES_NI;
-#endif
-
-#ifdef USE_NEON_AES
-    // In Android we must specify -march=armv8-a+crypto compiler switch
-    // to support Neon AES commands, "crypto" attribute seems to be optional.
-    __attribute__((target("+crypto")))
-    void blockEncryptNeon(const byte *input,size_t numBlocks,byte *outBuffer);
-    __attribute__((target("+crypto")))
-    void blockDecryptNeon(const byte *input, size_t numBlocks, byte *outBuffer);
-
-    bool AES_Neon;
-#endif
-
-    void keySched(byte key[_MAX_KEY_COLUMNS][4]);
-    void keyEncToDec();
-    void GenerateTables();
-
-    // RAR always uses CBC, but we may need to turn it off when calling
-    // this code from other archive formats with CTR and other modes.
+    // RAR always uses CBC, but SetCBCMode is kept for API compatibility.
     bool     CBCMode;
-    
-    int      m_uRounds;
     byte     m_initVector[MAX_IV_SIZE];
-    byte     m_expandedKey[_MAX_ROUNDS+1][4][4];
+    iz_aesblk m_blk;
+
   public:
     Rijndael();
     ~Rijndael();
@@ -56,5 +29,5 @@ class Rijndael
     void blockDecrypt(const byte *input, size_t inputLen, byte *outBuffer);
     void SetCBCMode(bool Mode) {CBCMode=Mode;}
 };
-  
+
 #endif // _RIJNDAEL_H_

@@ -5,7 +5,7 @@
 #include <malloc.h>
 
 extern "C" {
-#include "sevenz/Aes.h"
+#include "wzaes/wzaes.h" /* shared AES core; sevenz/Aes.c is no longer built */
 #include "sevenz/Sha256.h"
 #include "sevenz/Bcj2.h"
 #include "sevenz/Bra.h"
@@ -127,35 +127,33 @@ bool SevenZAesDeriveKey( const BYTE* password, size_t passwordSize,
 // AES-256-CBC decrypt
 // =========================================================================
 
-// The SDK keeps [iv(4) | keyMode+roundKeys(60)] in one 16-byte aligned
-// UInt32 array; the key schedule itself must start at Aes()+4 (see
-// sevenz/KI.README - under-sizing or mis-placing this is a hard fault).
-static void szcAesBuf( UInt32* buf )
-	{ memset( buf, 0, (AES_NUM_IVMRK_WORDS + 3) * sizeof(UInt32) ); }
-
+// CBC is format glue, not cipher code: the shared block core supplies the
+// AES-256 primitive and this loop keeps the in-place semantics (and the IV
+// chaining) the 7z folder decoder expects.  No aligned UInt32 state and no
+// runtime table generation are needed any more.
 void SevenZAesDecryptCbc( const BYTE key[32], const BYTE iv[16],
                           BYTE* data, DWORD len )
 {
-	static BYTE g_aesGenDone = 0;
-	UInt32* st;
-	if( len == 0 )
+	iz_aesblk blk;
+	BYTE prev[16], cur[16], out[16];
+	DWORD off;
+	unsigned i;
+	if( len == 0 || (len & 15) )
 		return;
-	if( !g_aesGenDone )
-		{ AesGenTables(); g_aesGenDone = 1; }
-	// The SDK requires the AES state buffer to be 16-byte aligned; the
-	// stack only guarantees 8 on this compiler, so align it explicitly.
-#if defined(_MSC_VER) && (_MSC_VER < 1200)
-	/* No __declspec(align) on VC4: over-allocate and round up. */
-	UInt32 unaligned[AES_NUM_IVMRK_WORDS + 7];
-	st = (UInt32*)( ((unsigned long)unaligned + 15) & ~(unsigned long)15 );
-#else
-	__declspec(align(16)) UInt32 local[AES_NUM_IVMRK_WORDS + 3];
-	st = local;
-#endif
-	szcAesBuf( st );
-	AesCbc_Init( st, iv );
-	Aes_SetKey_Dec( st + 4, key, 32 );
-	g_AesCbc_Decode( st, data, len / AES_BLOCK_SIZE );
+	if( !iz_aesblk_init( &blk, key, 32 ) )
+		return;
+	memcpy( prev, iv, 16 );
+	for( off = 0; off < len; off += 16 )
+		{
+		memcpy( cur, data + off, 16 );
+		iz_aesblk_decrypt( &blk, cur, out );
+		for( i = 0; i < 16; i++ )
+			data[off + i] = (BYTE)(out[i] ^ prev[i]);
+		memcpy( prev, cur, 16 );
+		}
+	memset( prev, 0, sizeof(prev) );
+	memset( cur, 0, sizeof(cur) );
+	memset( out, 0, sizeof(out) );
 }
 
 void SevenZSha256( const BYTE* data, DWORD len, BYTE digest[32] )

@@ -356,9 +356,6 @@ OBJS = \
     $(OBJDIR)\yz32lib_yz32lib_v1_cpp.obj \
     $(OBJDIR)\ZData_zdata_c.obj \
     $(OBJDIR)\unsqx_crypt_aes_aes_c_c.obj \
-    $(OBJDIR)\unsqx_crypt_aes_aescrypt_c.obj \
-    $(OBJDIR)\unsqx_crypt_aes_aeskey_c.obj \
-    $(OBJDIR)\unsqx_crypt_aes_aestab_c.obj \
     $(OBJDIR)\unsqx_crypt_bf_bf_crypt_c.obj \
     $(OBJDIR)\unsqx_crypt_md5c_c.obj \
     $(OBJDIR)\libbzip2_bzlib_c.obj \
@@ -382,7 +379,6 @@ OBJS = \
     $(OBJDIR)\zstd_decompress_zstd_ddict_c.obj \
     $(OBJDIR)\zstd_decompress_zstd_decompress_c.obj \
     $(OBJDIR)\zstd_decompress_zstd_decompress_block_c.obj \
-    $(OBJDIR)\sevenz_Aes_c.obj \
     $(OBJDIR)\sevenz_Bcj2_c.obj \
     $(OBJDIR)\sevenz_Bra_c.obj \
     $(OBJDIR)\sevenz_Bra86_c.obj \
@@ -1143,15 +1139,6 @@ $(OBJDIR)\ZData_zdata_c.obj : ZData\zdata.c
 $(OBJDIR)\unsqx_crypt_aes_aes_c_c.obj : unsqx\crypt\aes\aes_c.c
 	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
 
-$(OBJDIR)\unsqx_crypt_aes_aescrypt_c.obj : unsqx\crypt\aes\aescrypt.c
-	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
-
-$(OBJDIR)\unsqx_crypt_aes_aeskey_c.obj : unsqx\crypt\aes\aeskey.c
-	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
-
-$(OBJDIR)\unsqx_crypt_aes_aestab_c.obj : unsqx\crypt\aes\aestab.c
-	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
-
 $(OBJDIR)\unsqx_crypt_bf_bf_crypt_c.obj : unsqx\crypt\bf\bf_crypt.c
 	$(CC) $(CFLAGS_UNSQX) /Fo$@ $**
 
@@ -1219,9 +1206,6 @@ $(OBJDIR)\zstd_decompress_zstd_decompress_c.obj : zstd\decompress\zstd_decompres
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\zstd_decompress_zstd_decompress_block_c.obj : zstd\decompress\zstd_decompress_block.c
-	$(CC) $(CFLAGS_CPP) /Fo$@ $**
-
-$(OBJDIR)\sevenz_Aes_c.obj : sevenz\Aes.c
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\sevenz_Bcj2_c.obj : sevenz\Bcj2.c
@@ -1579,4 +1563,4 @@ vars :
 	@echo COMPATFLAG = $(COMPATFLAG)
 	@echo CFLAGS     = $(CFLAGS)
 	@echo UNRAR_CFLAGS = $(UNRAR_CFLAGS)
-	@echo objects    = 303
+	@echo objects    = 299

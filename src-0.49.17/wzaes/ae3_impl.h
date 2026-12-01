@@ -547,7 +547,7 @@ iz_ae3_init (iz_ae3 *c, const char *password, const unsigned char salt[16],
   ae3_expand (prk, info, 8, dek, 32);
   memcpy (info, "NCE\0", 4);
   ae3_expand (prk, info, 8, nonce, 12);
-  aes_expand (&c->aes, dek, 8);
+  aes_expand (c->aes.expanded, &c->aes.rounds, dek, 8);
   memcpy (c->j0, nonce, 12);
   c->j0[15] = 1;
   memcpy (c->ctr, c->j0, 16);

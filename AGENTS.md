@@ -1457,6 +1457,34 @@ Portable source fixes this forced (each verified VC6-clean):
   arrays, then diff against the old macros (verified byte-identical,
   both 66930 bytes, sha256 `6A7B96DA..`).  VC6/VC4/Win64 compile
   clean and the SQX matrix has no MISSING/BYTES-DIFFER.
+- All AES code now shares one cipher: `iz_aesblk` in `wzaes/wzaes.c`
+  (public domain).  It gives AES-128/192/256 key expansion and both
+  directions of the 16-byte block primitive; the KDF, authentication and
+  mode glue stay per format:
+    - ZIP AE-1/2 and EGG keep `iz_wzaes` (CTR from 1, PBKDF2-HMAC-SHA1,
+      1000 rounds, 10-byte HMAC-SHA1) with `iz_aes_encrypt_block` now
+      calling the same core function as `iz_aesblk_encrypt`.
+    - SQX: `unsqx/crypt/aes/aes.h`/`aes_c.c` are thin aliases over
+      `iz_aesblk` (the `aes_dec_key`/`aes_dec_blk` names stay so
+      `sqx_dec.c`/`arcio.c` and `ArcStruct` do not change); `aescrypt.c`,
+      `aeskey.c`, `aestab.c` are no longer compiled, which also retires the
+      DEC Alpha C1056 workaround in `aestab.c`.
+    - 7zAES: `SevenZCore.cpp` runs CBC around `iz_aesblk`; `sevenz/Aes.c`
+      is no longer compiled.  The UTF-16LE KDF and the "no embedded
+      digest" rule in the 7zAES section above still apply.
+    - RAR3/RAR5: `unrar/rijndael.cpp` is a thin CBC adapter over
+      `iz_aesblk`; `Init` still takes the key length in BITS and the IV
+      must still carry over between `blockDecrypt` calls.  The AES-NI
+      path is gone on Win64 (wzaes's NI path is GCC/Clang only),
+      correctness is unaffected.  Rebuild `unrar/UnRAR.lib` after any
+      unrar edit (the DLL links it statically).
+  Verified: NIST AES-128/192/256 vectors, 1000 random old-Gladman-vs-new
+  vectors in both directions, old-Rijndael-vs-new-CBC adapter (3 key
+  sizes plus IV carry-over), old-vs-new wzaes verifier/tag/ciphertext
+  (128/192/256), ZIP AES fixtures, 7zAES `m93_aes.7z`, all six RAR
+  fixtures, SQX 191 member-pass matrix, VC6/VC4/Win64 builds.  No
+  authentic encrypted SQX or RAR fixture exists here, so those two are
+  certified by old-vs-new cipher equivalence, not by archive fixtures.
 - `std::vector<yzFileStat>` needs a default ctor under STLport's
   eager member instantiation (C2512): trivial ones added (yz32lib,
   yz32lib_v1.h).

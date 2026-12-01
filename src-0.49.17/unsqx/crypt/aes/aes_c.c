@@ -35,40 +35,50 @@ All rights reserved.
 
 ***************************************************************************/
 
-#if !defined(__CX_TYPE_H)   
+#if !defined(__CX_TYPE_H)
 #include "../../cx_type.h"
 #endif
 
-#if !defined(__SQX_VARS_H)   
+#if !defined(__SQX_VARS_H)
 #include "../../sqx_vars.h"
 #endif
 
-#if !defined(__RMD5_H)   
+#if !defined(__RMD5_H)
 #include "../md5.h"
 #endif
 
-#if !defined(_AES_H)   
+#if !defined(_AES_H)
 #include "aes.h"
 #endif
 
-#define	RIJNDAEL_DEF_128_BLOCKLEN	128
+#define RIJNDAEL_DEF_128_BLOCKLEN 128
 
 void InitRijndaelDecrypt128(void)
 {
-char	szBinKey[16];
+    unsigned char szBinKey[16];
 
-	memset(&ArcStruct.AesCtx,0,sizeof(aes_ctx));
-	memset(szBinKey,0,sizeof(szBinKey));
-	GenerateMD5Key(ArcStruct.szPswd,szBinKey);
-	aes_dec_key(szBinKey,16,&ArcStruct.AesCtx);
-	memset(szBinKey,0,sizeof(szBinKey));
+    memset(&ArcStruct.AesCtx, 0, sizeof(aes_ctx));
+    memset(szBinKey, 0, sizeof(szBinKey));
+    GenerateMD5Key(ArcStruct.szPswd, szBinKey);
+    aes_dec_key(szBinKey, 16, &ArcStruct.AesCtx);
+    memset(szBinKey, 0, sizeof(szBinKey));
 }
 
-void RijndaelDecrypt128(UBYTE *pBuffer,UWORD32 uBufSize)
+void RijndaelDecrypt128(UBYTE *pBuffer, UWORD32 uBufSize)
 {
-UWORD32	uCount;
+    UWORD32 uCount;
 
-	for( uCount = 0; uCount < uBufSize; uCount += RIJNDAEL_DEF_128_BLOCKLEN / 8)
-		aes_dec_blk(&pBuffer[uCount],&pBuffer[uCount],&ArcStruct.AesCtx);
+    for (uCount = 0; uCount < uBufSize; uCount += RIJNDAEL_DEF_128_BLOCKLEN / 8)
+        aes_dec_blk(&pBuffer[uCount], &pBuffer[uCount], &ArcStruct.AesCtx);
 }
 
+aes_rval aes_dec_key(const unsigned char in_key[], unsigned int klen, aes_ctx cx[1])
+{
+    return iz_aesblk_init(cx, in_key, klen) ? aes_good : aes_bad;
+}
+
+aes_rval aes_dec_blk(const unsigned char in_blk[], unsigned char out_blk[], const aes_ctx cx[1])
+{
+    iz_aesblk_decrypt(cx, in_blk, out_blk);
+    return aes_good;
+}

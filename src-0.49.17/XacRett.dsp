@@ -1975,22 +1975,7 @@ SOURCE=.\unsqx\crypt\aes\aes_comp.h
 # End Source File
 # Begin Source File
 
-SOURCE=.\unsqx\crypt\aes\aescrypt.c
-# SUBTRACT CPP /YX /Yc /Yu
-# End Source File
-# Begin Source File
-
-SOURCE=.\unsqx\crypt\aes\aeskey.c
-# SUBTRACT CPP /YX /Yc /Yu
-# End Source File
-# Begin Source File
-
 SOURCE=.\unsqx\crypt\aes\aesopt.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\unsqx\crypt\aes\aestab.c
-# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
@@ -2292,11 +2277,6 @@ SOURCE=.\sevenz\7zTypes.h
 # Begin Source File
 
 SOURCE=.\sevenz\7zWindows.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\sevenz\Aes.c
-# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
