@@ -272,7 +272,7 @@ typedef int BoolInt;
 
 #ifdef _MSC_VER
 
-#if _MSC_VER >= 1300
+#if _MSC_VER >= 1300 && !defined(_M_ALPHA)
 #define Z7_NO_INLINE __declspec(noinline)
 #else
 #define Z7_NO_INLINE
