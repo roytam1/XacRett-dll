@@ -5,6 +5,7 @@
 #define ZIP7_INC_SHA256_H
 
 #include "7zTypes.h"
+#include "../wzaes/xtrsha.h" /* shared SHA-256 core */
 
 EXTERN_C_BEGIN
 
@@ -35,19 +36,7 @@ typedef void (Z7_FASTCALL *SHA256_FUNC_UPDATE_BLOCKS)(UInt32 state[8], const Byt
 
 typedef struct
 {
-  union
-  {
-    struct
-    {
-      SHA256_FUNC_UPDATE_BLOCKS func_UpdateBlocks;
-      UInt64 count;
-    } vars;
-    UInt64 _pad_64bit[4];
-    void *_pad_align_ptr[2];
-  } v;
-  UInt32 state[SHA256_NUM_DIGEST_WORDS];
-
-  Byte buffer[SHA256_BLOCK_SIZE];
+  xtr_sha256 x;
 } CSha256;
 
 

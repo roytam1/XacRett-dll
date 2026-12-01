@@ -1476,6 +1476,15 @@ Portable source fixes this forced (each verified VC6-clean):
   convert `<`/`>`/`<=`/`>=` to members: VC4 x86 then fails to resolve
   unrar's `starts_with(wstring, L"...")` with C2665, so those stay
   namespace-scope.
+- SHA-256 now has one core too: `wzaes/xtrsha.c` (MIT-0, C89).  AE-3's
+  private SHA-256 core was removed and its HMAC/HKDF call the shared
+  functions; `sevenz/Sha256.c` and `unrar/sha256.cpp` are thin wrappers
+  that keep their old APIs (`Sha256Prepare()` is now a no-op), so neither
+  `SevenZCore.cpp` nor `crypt5.cpp`/`arcread.cpp` changed.  Verified:
+  NIST vectors, all three old cores vs xtrsha over 0..4096 random bytes,
+  AE-3 init/encrypt/final old-vs-new, 7zAES and all passworded RAR5
+  fixtures on VC6/VC4/Win64.  Build units added to `.dsp`, `Makefile.vc4`
+  and `Makefile.win64`; `UnRAR.lib` rebuilt after the unrar change.
 - DEC Alpha MSVC4 also hits C1056 (macro expansion space) on
   `unsqx/crypt/aes/aestab.c:229`, where `isb_data(v3)` expands four
   256-entry formula lists in one declaration.  The five enabled

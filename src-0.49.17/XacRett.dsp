@@ -2169,6 +2169,15 @@ SOURCE=.\wzaes\izsha1_ni.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\wzaes\xtrsha.c
+# SUBTRACT CPP /YX /Yc /Yu
+# End Source File
+# Begin Source File
+
+SOURCE=.\wzaes\xtrsha.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\wzaes\wzaes.c
 # SUBTRACT CPP /YX /Yc /Yu
 # End Source File

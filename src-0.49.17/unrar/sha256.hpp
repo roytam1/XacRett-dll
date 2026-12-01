@@ -3,11 +3,11 @@
 
 #define SHA256_DIGEST_SIZE 32
 
+#include "../wzaes/xtrsha.h"
+
 typedef struct
 {
-  uint32 H[8];
-  uint64 Count;
-  byte Buffer[64];
+  xtr_sha256 x;
 } sha256_context;
 
 void sha256_init(sha256_context *ctx);

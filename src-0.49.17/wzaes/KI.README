@@ -17,6 +17,9 @@ wzaes/ - WinZip AES (AE-1/AE-2) primitives for ZIP method 99.
     izsha1.c includes it unconditionally. Only declares the x86
     SHA-NI entry points under IZ_SHA1_NI_ENABLED, which VC6 never
     defines, so the portable C SHA-1 is always used.
+  xtrsha.c/.h: MIT-0 portable SHA-256 (FIPS 180-4) shared by AE-3
+    (its old private SHA-256 core is gone), 7zAES (sevenz/Sha256.c
+    wraps it) and RAR5 (unrar/sha256.cpp wraps it).
   ae3_impl.h: AE-3 (AES-256-GCM) internals, compiled but unused;
     AE-3 is not a ZIP method and is not wired up.
 

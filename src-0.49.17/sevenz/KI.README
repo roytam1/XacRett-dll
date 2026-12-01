@@ -117,6 +117,10 @@ forward compatible, so only the output length is checked.  Verified
 against the coder record in a real 7-Zip 19.00+zstd archive
 (workarea root `7z-zstd.7z`, `Method = BCJ 04F71101`).
 
+SHA-256 consolidation: sevenz/Sha256.c is now a thin wrapper over
+wzaes/xtrsha.c; Sha256Prepare() is kept as a no-op for API
+compatibility (the old "prepare once first" rule is gone).
+
 AES consolidation: sevenz/Aes.c is no longer compiled.  SevenZCore.cpp
 uses iz_aesblk from wzaes for the raw AES-256 block and keeps the CBC
 chaining locally.  The 7zAES KDF, UTF-16LE conversion and no-digest

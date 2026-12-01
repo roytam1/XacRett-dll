@@ -367,6 +367,7 @@ OBJS = \
     $(OBJDIR)\lzma_Lzma2Dec_c.obj \
     $(OBJDIR)\lzma_LzmaDec_c.obj \
     $(OBJDIR)\wzaes_izsha1_c.obj \
+    $(OBJDIR)\wzaes_xtrsha_c.obj \
     $(OBJDIR)\wzaes_wzaes_c.obj \
     $(OBJDIR)\ppmd8_ppmd8_c.obj \
     $(OBJDIR)\ppmd8_ppmd8dec_c.obj \
@@ -1172,6 +1173,9 @@ $(OBJDIR)\lzma_LzmaDec_c.obj : lzma\LzmaDec.c
 $(OBJDIR)\wzaes_izsha1_c.obj : wzaes\izsha1.c
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
+$(OBJDIR)\wzaes_xtrsha_c.obj : wzaes\xtrsha.c
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
 $(OBJDIR)\wzaes_wzaes_c.obj : wzaes\wzaes.c
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
@@ -1563,4 +1567,4 @@ vars :
 	@echo COMPATFLAG = $(COMPATFLAG)
 	@echo CFLAGS     = $(CFLAGS)
 	@echo UNRAR_CFLAGS = $(UNRAR_CFLAGS)
-	@echo objects    = 299
+	@echo objects    = 300

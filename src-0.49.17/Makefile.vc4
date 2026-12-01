@@ -301,7 +301,8 @@ OBJS = \
     $(OBJDIR)\lzma_Lzma2Dec.obj \
     $(OBJDIR)\lzma_LzmaDec.obj \
     $(OBJDIR)\wzaes_izsha1.obj \
-    $(OBJDIR)\wzaes_wzaes.obj \
+    $(OBJDIR)\wzaes_xtrsha.obj \
+$(OBJDIR)\wzaes_wzaes.obj \
     $(OBJDIR)\ppmd8_ppmd8.obj \
     $(OBJDIR)\ppmd8_ppmd8dec.obj \
     $(OBJDIR)\xceedbwt_xceedbwt.obj \
@@ -1130,6 +1131,9 @@ $(OBJDIR)\lzma_LzmaDec.obj : lzma\LzmaDec.c
 	$(CC) $(CFLAGS) /Fo$@ $**
 
 $(OBJDIR)\wzaes_izsha1.obj : wzaes\izsha1.c
+	$(CC) $(CFLAGS) /Fo$@ $**
+
+$(OBJDIR)\wzaes_xtrsha.obj : wzaes\xtrsha.c
 	$(CC) $(CFLAGS) /Fo$@ $**
 
 $(OBJDIR)\wzaes_wzaes.obj : wzaes\wzaes.c
