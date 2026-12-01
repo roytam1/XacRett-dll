@@ -1461,6 +1461,21 @@ Portable source fixes this forced (each verified VC6-clean):
   `+ "Header"` form is fine).  Build the key into a named
   `std::string` and use `+=` instead of `operator+` -- same bytes
   on every toolchain (VC6/VC4/Win64 GCA fixtures still match).
+- The general Alpha C2593 in the VC4 shim was NOT fixed by making the
+  operators members.  Measured on the Alpha compiler (`_MSC_VER` 1000,
+  `_M_ALPHA`, `_WCHAR_T_DEFINED`, no `_NATIVE_WCHAR_T_DEFINED`), C2593
+  persisted for `s == s`, `s != s` and `s + s` even as member operators.
+  The remaining candidates were the namespace-scope "literal on the
+  left" forms (`"x" + s`, `"x" == s`): they only disappear if they are
+  removed outright.  `vc4compat/string` and `wstring` now declare only
+  member `==`/`!=`/`+` (plus `+=` and friends), and the eight unrar
+  call sites that used a wide literal on the left (`pathfn`, `uicommon`,
+  `ulinks`, `win32lnk`, `win32stm`) construct a temporary `std::wstring`
+  explicitly.  Alpha probe with `a==b`, `a!=b`, `a+b`, `a+"x"` now
+  compiles; VC6/VC4/Win64 builds and fixtures still pass.  Do NOT
+  convert `<`/`>`/`<=`/`>=` to members: VC4 x86 then fails to resolve
+  unrar's `starts_with(wstring, L"...")` with C2665, so those stay
+  namespace-scope.
 - DEC Alpha MSVC4 also hits C1056 (macro expansion space) on
   `unsqx/crypt/aes/aestab.c:229`, where `isb_data(v3)` expands four
   256-entry formula lists in one declaration.  The five enabled
