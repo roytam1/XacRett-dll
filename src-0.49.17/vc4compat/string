@@ -287,17 +287,6 @@ inline bool operator> (const string& a, const string& b) { return a.compare(b) >
 inline bool operator<=(const string& a, const string& b) { return a.compare(b) <= 0; }
 inline bool operator>=(const string& a, const string& b) { return a.compare(b) >= 0; }
 
-/* Only the "literal on the left" forms need namespace-scope
-   operators; the class itself owns the other overloads. */
-inline string operator+(const char* a, const string& b) { string r(a); r += b; return r; }
-
-inline bool operator==(const char* a, const string& b) { return b.compare(a) == 0; }
-inline bool operator!=(const char* a, const string& b) { return b.compare(a) != 0; }
-inline bool operator< (const char* a, const string& b) { return b.compare(a) >  0; }
-inline bool operator> (const char* a, const string& b) { return b.compare(a) <  0; }
-inline bool operator<=(const char* a, const string& b) { return b.compare(a) >= 0; }
-inline bool operator>=(const char* a, const string& b) { return b.compare(a) <= 0; }
-
 inline void swap(string& a, string& b) { string t(a); a = b; b = t; }
 
 } /* namespace std */

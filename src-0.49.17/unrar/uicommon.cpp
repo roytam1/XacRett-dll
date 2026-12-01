@@ -77,7 +77,7 @@ bool GetAutoRenamedName(std::wstring &Name)
     RemoveExt(NewName);
     wchar Ver[10];
     itoa(FileVer,Ver,ASIZE(Ver));
-    NewName = NewName + L"(" + Ver + L")" + Ext;
+    NewName = NewName + std::wstring(L"(") + Ver + std::wstring(L")") + Ext;
     if (!FileExist(NewName))
     {
       Name=NewName;

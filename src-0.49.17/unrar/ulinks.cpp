@@ -125,7 +125,7 @@ static bool ExtractUnixLink50(CommandData *Cmd,const wchar *Name,FileHeader *hd)
     if (starts_with(Target,"\\??\\") || starts_with(Target,"/\?\?/"))
     {
 #if 0 // 2024.12.26: Not used anymore. We unpack absolute Windows symlinks even in Unix.
-      uiMsg(UIERROR_SLINKCREATE,nullptr,L"\"" + hd->FileName + L"\" -> \"" + hd->RedirName + L"\"");
+      uiMsg(UIERROR_SLINKCREATE,nullptr,std::wstring(L"\"") + hd->FileName + L"\" -> \"" + hd->RedirName + L"\"");
       ErrHandler.SetErrorCode(RARX_WARNING);
       return false;
 #endif

@@ -69,7 +69,7 @@ bool CreateReparsePoint(CommandData *Cmd,const wchar *Name,FileHeader *hd)
   std::wstring PrintName=WinPrefix ? SubstName.substr(4):SubstName;
 
   if (WinPrefix && starts_with(PrintName,L"UNC\\"))
-    PrintName=L"\\"+PrintName.substr(3); // Convert UNC\server\share to \\server\share.
+    PrintName=std::wstring(L"\\")+PrintName.substr(3); // Convert UNC\server\share to \\server\share.
 
   size_t PrintLength=PrintName.size();
 

@@ -62,7 +62,7 @@ void ExtractStreams20(Archive &Arc,const std::wstring &FileName)
 
   // Convert single character names like f:stream to .\f:stream to
   // resolve the ambiguity with drive letters.
-  std::wstring FullName=FileName.size()==1 ? L".\\"+FileName:FileName;
+  std::wstring FullName=FileName.size()==1 ? std::wstring(L".\\")+FileName:FileName;
   FullName+=StreamName;
 
 #ifdef PROPAGATE_MOTW
@@ -146,7 +146,7 @@ void ExtractStreams(Archive &Arc,const std::wstring &FileName,bool TestMode)
 
   // Convert single character names like f:stream to .\f:stream to
   // resolve the ambiguity with drive letters.
-  std::wstring FullName=FileName.size()==1 ? L".\\"+FileName:FileName;
+  std::wstring FullName=FileName.size()==1 ? std::wstring(L".\\")+FileName:FileName;
   FullName+=StreamName;
 
 #ifdef PROPAGATE_MOTW

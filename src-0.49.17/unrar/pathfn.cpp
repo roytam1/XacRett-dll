@@ -101,7 +101,7 @@ void SetExt(std::wstring &Name,std::wstring NewExt)
   std::wstring::size_type DotPos=GetExtPos(Name);
   if (DotPos!=std::wstring::npos)
     Name.erase(DotPos);
-  Name+=L"."+NewExt;
+  Name+=std::wstring(L".")+NewExt;
 }
 
 
@@ -1083,7 +1083,7 @@ bool GetWinLongPath(const std::wstring &Src,std::wstring &Dest)
     else
       if (Src.size()>2 && Src[0]=='\\' && Src[1]=='\\')
       {
-        Dest=Prefix+L"UNC"+Src.substr(1);  // "\\?\UNC\server\share".
+        Dest=Prefix+std::wstring(L"UNC")+Src.substr(1);  // "\\?\UNC\server\share".
         return true;
       }
     // We can be here only if modify IsFullPath() in the future.
