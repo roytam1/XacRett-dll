@@ -164,6 +164,14 @@ SOURCE=.\BooTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\BrotliDecode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\BrTool.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\BsaCodec.cpp
 # End Source File
 # Begin Source File
@@ -329,78 +337,6 @@ SOURCE=.\ImpTool.cpp
 # End Source File
 # Begin Source File
 
-SOURCE=.\StuffItCodec.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\Sit13.cpp
-SOURCE=.\SitMethod5.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\Sit15.cpp
-# End Source File
-# Begin Source File
-
-# End Source File
-# Begin Source File
-
-SOURCE=.\SitxDecode.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\SitxDeflate.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\SitxPpmd.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\SitxTool.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenSitx.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\Sit5Tool.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\Sit5Decode.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenSit5.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\SitTool.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\StuffIt.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenSit.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\BrTool.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\BrotliDecode.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenBr.cpp
-# End Source File
-# Begin Source File
-
 SOURCE=.\Is3Decode.cpp
 # End Source File
 # Begin Source File
@@ -550,6 +486,48 @@ SOURCE=.\SharTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\Sit13.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\Sit15.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\Sit5Decode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\Sit5Tool.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitMethod5.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitTool.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxDecode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxDeflate.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxPpmd.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
+# End Source File
+# Begin Source File
+
+SOURCE=.\SitxTool.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\SplitCmdLine.cpp
 # End Source File
 # Begin Source File
@@ -559,6 +537,8 @@ SOURCE=.\SplTool.cpp
 # Begin Source File
 
 SOURCE=.\SqxPpmd.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
@@ -572,6 +552,14 @@ SOURCE=.\SqxUltra.cpp
 
 SOURCE=.\StdAfx.cpp
 # ADD CPP /Yc"stdafx.h"
+# End Source File
+# Begin Source File
+
+SOURCE=.\StuffIt.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\StuffItCodec.cpp
 # End Source File
 # Begin Source File
 
@@ -600,22 +588,32 @@ SOURCE=.\uharc\UhaDec3.cpp
 # Begin Source File
 
 SOURCE=.\uharc\UhaDec4_03.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
 SOURCE=.\uharc\UhaDec4_04.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
 SOURCE=.\uharc\UhaDec4_06.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
 SOURCE=.\uharc\UhaDec5.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
 SOURCE=.\uharc\UhaDecode.cpp
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
@@ -952,46 +950,6 @@ SOURCE=.\MSCompress.h
 # Begin Source File
 
 SOURCE=.\MSCompressTool.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenBsa.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenBsa.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenIs3.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenIs3.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenQip.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenQip.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenQuantum.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenQuantum.h
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenUha.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenUha.h
 # End Source File
 # Begin Source File
 
@@ -1332,6 +1290,14 @@ SOURCE=.\OpenArchive\OpenBoo.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenBr.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenBsa.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenBz2.cpp
 # End Source File
 # Begin Source File
@@ -1408,7 +1374,15 @@ SOURCE=.\OpenArchive\OpenIs.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenIs3.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenIsh.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenIso.cpp
 # End Source File
 # Begin Source File
 
@@ -1460,7 +1434,15 @@ SOURCE=.\OpenArchive\OpenPackz.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenQip.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenQPak.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenQuantum.cpp
 # End Source File
 # Begin Source File
 
@@ -1480,6 +1462,18 @@ SOURCE=.\OpenArchive\OpenShar.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenSit.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenSit5.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenSitx.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenSpl.cpp
 # End Source File
 # Begin Source File
@@ -1489,6 +1483,10 @@ SOURCE=.\OpenArchive\OpenSqx.cpp
 # Begin Source File
 
 SOURCE=.\OpenArchive\OpenTar.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenUha.cpp
 # End Source File
 # Begin Source File
 
@@ -1592,6 +1590,10 @@ SOURCE=.\OpenArchive\OpenBoo.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenBsa.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenBz2.h
 # End Source File
 # Begin Source File
@@ -1668,7 +1670,15 @@ SOURCE=.\OpenArchive\OpenIs.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenIs3.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenIsh.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenIso.h
 # End Source File
 # Begin Source File
 
@@ -1720,7 +1730,15 @@ SOURCE=.\OpenArchive\OpenPackz.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenQip.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenQPak.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenQuantum.h
 # End Source File
 # Begin Source File
 
@@ -1749,6 +1767,10 @@ SOURCE=.\OpenArchive\OpenSqx.h
 # Begin Source File
 
 SOURCE=.\OpenArchive\OpenTar.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenUha.h
 # End Source File
 # Begin Source File
 
@@ -1783,14 +1805,6 @@ SOURCE=.\OpenArchive\OpenZoo.h
 SOURCE=.\OpenArchive\OpenZstd.h
 # End Source File
 # End Group
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenIso.cpp
-# End Source File
-# Begin Source File
-
-SOURCE=.\OpenArchive\OpenIso.h
-# End Source File
 # End Group
 # Begin Group "unsqx"
 
@@ -1865,11 +1879,6 @@ SOURCE=.\unsqx\uarde.c
 # Begin Source File
 
 SOURCE=.\unsqx\WIN32_INC.C
-# SUBTRACT CPP /YX /Yc /Yu
-# End Source File
-# Begin Source File
-
-SOURCE=.\yz32lib\yz32lib_v1.cpp
 # SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
@@ -2381,6 +2390,11 @@ SOURCE=.\yz32lib\yz32lib.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\yz32lib\yz32lib_v1.cpp
+# SUBTRACT CPP /YX /Yc /Yu
+# End Source File
+# Begin Source File
+
 SOURCE=.\yz32lib\yzDecode.cxx
 
 !IF  "$(CFG)" == "XacRett - Win32 Release"
@@ -2787,10 +2801,14 @@ SOURCE=.\brotli\common\transform.c
 # Begin Source File
 
 SOURCE=.\uharc\uha03_dec4_dg.c
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # Begin Source File
 
 SOURCE=.\uharc\uha04_dec4_seed.c
+
+# SUBTRACT CPP /YX /Yc /Yu
 # End Source File
 # End Group
 # Begin Source File
