@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "OpenRar.h"
 #include "../dbglog.h"
+#include "../Tool.h" /* GetPasswordArg for encrypted RAR5 names */
 #include "..\unrar\dll.hpp" /* UnRAR 7.x RAR5 list path */
 
 bool COpenRar::FindFirst(INDIVIDUALINFO *lpSubInfo)
@@ -348,10 +349,16 @@ DWORD COpenRar::UpdateChecker( DWORD StartVal,BYTE *ptr,DWORD Size,bool b32Bit )
 // --- RAR 5.0 listing via UnRAR API (added for UnRAR 7.x) ---
 static int CALLBACK rar5_callback(UINT msg, LPARAM usr_dat, LPARAM p1, LPARAM p2)
 {
-	(void)usr_dat; (void)p1; (void)p2;
+	(void)usr_dat;
 	if (msg == UCM_PROCESSDATA)
 		return 0;
-	return -1; /* refuse volumes/passwords: no interactive channel */
+	if (msg == UCM_NEEDPASSWORD) {
+		const char *pw = CTool::GetPasswordArg(); /* never prompt in a lister */
+		if (!pw || !p1 || !p2) return -1;
+		strncpy((char *)p1, pw, (size_t)p2);
+		return 0;
+	}
+	return -1; /* refuse volumes: no interactive channel */
 }
 
 bool COpenRar::FindSub5(INDIVIDUALINFO *lpSubInfo)

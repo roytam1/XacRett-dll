@@ -108,7 +108,12 @@ bool CRar3Tool::Extract(const char *fname, const char * /*ddir*/)
 		if( out=fopen(name,"wb") )
 		{
 			fclose(out);
-			RARProcessFile( arc_h, RAR_EXTRACT, NULL, name );
+			int prc = RARProcessFile( arc_h, RAR_EXTRACT, NULL, name );
+			if (prc != 0) {
+				remove(name); /* the fopen("wb") above left an empty file */
+				RARCloseArchive(arc_h);
+				return false;
+			}
 		}
 		else
 			RARProcessFile( arc_h, RAR_SKIP, NULL, name );

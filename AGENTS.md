@@ -507,6 +507,13 @@ call, so keep applying them:
   Fixtures: `fixtures/rar/GPLv2-rar4.rar`, `fixtures/rar/GPLv2-rar5.rar`
   and `fixtures/rar/rar15.rar`, `fixtures/rar/rar20.rar`,
   `fixtures/rar/rar29.rar` (all tracked).
+  Passworded fixtures (`-psecret`): `GPLv2-rar5-pw.rar`,
+  `GPLv2-rar5-pw-ef.rar` (encrypted file names), `RAR15-PW.RAR`,
+  `RAR20-PW.RAR`, `rar29-pw.rar`; all five extract the 18340-byte
+  LICENCE on VC6/VC4/Win64.  A wrong password now deletes the
+  pre-created empty output and fails (was rc=0 with a 0-byte file).
+  Encrypted RAR5 names list only with `-psecret`: `rar5_callback`
+  answers UCM_NEEDPASSWORD from `GetPasswordArg` (never prompts).
   Retro-Windows load safety (95/NT4 floor = official's import table):
   post-95 static imports converted to GetProcAddress with fallbacks
   (`CreateHardLinkW`, `GetLongPathNameW`, `SetThreadExecutionState`,
@@ -1481,10 +1488,11 @@ Portable source fixes this forced (each verified VC6-clean):
   Verified: NIST AES-128/192/256 vectors, 1000 random old-Gladman-vs-new
   vectors in both directions, old-Rijndael-vs-new-CBC adapter (3 key
   sizes plus IV carry-over), old-vs-new wzaes verifier/tag/ciphertext
-  (128/192/256), ZIP AES fixtures, 7zAES `m93_aes.7z`, all six RAR
-  fixtures, SQX 191 member-pass matrix, VC6/VC4/Win64 builds.  No
-  authentic encrypted SQX or RAR fixture exists here, so those two are
-  certified by old-vs-new cipher equivalence, not by archive fixtures.
+  (128/192/256), ZIP AES fixtures, 7zAES `m93_aes.7z`, all eleven RAR
+  fixtures (including the five passworded ones), SQX 191 member-pass
+  matrix, VC6/VC4/Win64 builds.  No authentic encrypted SQX fixture
+  exists here, so SQX alone is certified by old-vs-new cipher
+  equivalence; RAR now has authentic passworded fixtures.
 - SHA-1 now has one core too: `wzaes/izsha1.c`.  `GcaSDK/gca_sha1.cpp`
   is a one-shot/lower-case-hex wrapper over `iz_sha1_oneshot`; `unrar/
   sha1.cpp` keeps only its `sha1_context` API, `sha1_done`, and the RAR3
