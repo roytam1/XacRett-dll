@@ -12,17 +12,20 @@ bool COpenRar::FindFirst(INDIVIDUALINFO *lpSubInfo)
 		unsigned char sig[8];
 		if (fp != NULL && fread(sig, 1, 8, fp) == 8 && 0 == memcmp(sig, RAR5SIG, 8))
 			rar5_state = 2;
+		else if (fp != NULL && sig[0] == 0x52 && sig[1] == 0x45 &&
+		         sig[2] == 0x7e && sig[3] == 0x5e)
+			rar5_state = 3; /* RAR 1.4: RE~^ mark, no Rar! header */
 		if (fp != NULL) fseek(fp, 0, SEEK_SET);
 	}
 	DbgLog("COpenRar::FindFirst rar5_state=%d fp=%s", rar5_state, fp != NULL ? "ok" : "NULL");
-	if (rar5_state == 2)
+	if (rar5_state >= 2)
 		return FindSub5(lpSubInfo);
 	return FindSub(lpSubInfo);
 }
 
 bool COpenRar::FindNext(INDIVIDUALINFO *lpSubInfo)
 {
-	if (rar5_state == 2)
+	if (rar5_state >= 2)
 		return FindSub5(lpSubInfo);
 	return FindSub(lpSubInfo);
 }

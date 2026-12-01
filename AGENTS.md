@@ -506,7 +506,7 @@ call, so keep applying them:
   across all three; official PASSes 2.0/2.9 identically but fails 1.5).
   Fixtures: `fixtures/rar/GPLv2-rar4.rar`, `fixtures/rar/GPLv2-rar5.rar`
   and `fixtures/rar/rar15.rar`, `fixtures/rar/rar20.rar`,
-  `fixtures/rar/rar29.rar` (all tracked).
+  `fixtures/rar/rar29.rar` and `fixtures/rar/RAR13.RAR` (all tracked).
   Passworded fixtures (`-psecret`): `GPLv2-rar5-pw.rar`,
   `GPLv2-rar5-pw-ef.rar` (encrypted file names), `RAR15-PW.RAR`,
   `RAR20-PW.RAR`, `rar29-pw.rar`; all five extract the 18340-byte
@@ -514,6 +514,12 @@ call, so keep applying them:
   pre-created empty output and fails (was rc=0 with a 0-byte file).
   Encrypted RAR5 names list only with `-psecret`: `rar5_callback`
   answers UCM_NEEDPASSWORD from `GetPasswordArg` (never prompts).
+  `RAR13.RAR` (RAR 1.40.2) has no `Rar!` mark: its first block is
+  `RE~^`, which UnRAR calls RARFMT14.  `check_archive` now accepts it
+  and `COpenRar::FindFirst` routes it to the UnRAR API lister
+  (`rar5_state >= 2`), giving the same 18340-byte LICENCE on VC6,
+  VC4 and Win64.  The 1.4 listing CRC is the stored 16-bit value
+  (`0000F840`), not a CRC-32.
   Retro-Windows load safety (95/NT4 floor = official's import table):
   post-95 static imports converted to GetProcAddress with fallbacks
   (`CreateHardLinkW`, `GetLongPathNameW`, `SetThreadExecutionState`,
@@ -1488,8 +1494,8 @@ Portable source fixes this forced (each verified VC6-clean):
   Verified: NIST AES-128/192/256 vectors, 1000 random old-Gladman-vs-new
   vectors in both directions, old-Rijndael-vs-new-CBC adapter (3 key
   sizes plus IV carry-over), old-vs-new wzaes verifier/tag/ciphertext
-  (128/192/256), ZIP AES fixtures, 7zAES `m93_aes.7z`, all eleven RAR
-  fixtures (including the five passworded ones), SQX 191 member-pass
+  (128/192/256), ZIP AES fixtures, 7zAES `m93_aes.7z`, all twelve RAR
+  fixtures (RAR 1.4 and the five passworded ones), SQX 191 member-pass
   matrix, VC6/VC4/Win64 builds.  No authentic encrypted SQX fixture
   exists here, so SQX alone is certified by old-vs-new cipher
   equivalence; RAR now has authentic passworded fixtures.
