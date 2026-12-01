@@ -265,27 +265,39 @@ public:
 		return r;
 	}
 
+	/* DEC Alpha MSVC4 reports C2593 for string == string and
+	   string + string when these are namespace-scope operators:
+	   overload resolution sees more than one viable candidate.
+	   Member operators give exactly one candidate. */
+	bool operator==(const wstring& o) const { return compare(o) == 0; }
+	bool operator==(const wchar_t* s) const { return compare(s) == 0; }
+	bool operator!=(const wstring& o) const { return compare(o) != 0; }
+	bool operator!=(const wchar_t* s) const { return compare(s) != 0; }
+	wstring operator+(const wstring& o) const { wstring r(*this); r += o; return r; }
+	wstring operator+(const wchar_t* s) const { wstring r(*this); r += s; return r; }
+	wstring operator+(wchar_t c) const { wstring r(*this); r += c; return r; }
+
 private:
 	wchar_t*  p_;
 	size_t n_;
 	size_t cap_;
 };
 
-inline wstring operator+(const wstring& a, const wstring& b) { wstring r(a); r += b; return r; }
-inline wstring operator+(const wstring& a, const wchar_t* b)    { wstring r(a); r += b; return r; }
-inline wstring operator+(const wchar_t* a, const wstring& b)    { wstring r(a); r += b; return r; }
-inline wstring operator+(const wstring& a, wchar_t c)           { wstring r(a); r += c; return r; }
-
-inline bool operator==(const wstring& a, const wstring& b) { return a.compare(b) == 0; }
-inline bool operator==(const wstring& a, const wchar_t* b)    { return a.compare(b) == 0; }
-inline bool operator==(const wchar_t* a, const wstring& b)    { return b.compare(a) == 0; }
-inline bool operator!=(const wstring& a, const wstring& b) { return a.compare(b) != 0; }
-inline bool operator!=(const wstring& a, const wchar_t* b)    { return a.compare(b) != 0; }
-inline bool operator!=(const wchar_t* a, const wstring& b)    { return b.compare(a) != 0; }
 inline bool operator< (const wstring& a, const wstring& b) { return a.compare(b) <  0; }
 inline bool operator> (const wstring& a, const wstring& b) { return a.compare(b) >  0; }
 inline bool operator<=(const wstring& a, const wstring& b) { return a.compare(b) <= 0; }
 inline bool operator>=(const wstring& a, const wstring& b) { return a.compare(b) >= 0; }
+
+/* Only the "literal on the left" forms need namespace-scope
+   operators; the class itself owns the other overloads. */
+inline wstring operator+(const wchar_t* a, const wstring& b) { wstring r(a); r += b; return r; }
+
+inline bool operator==(const wchar_t* a, const wstring& b) { return b.compare(a) == 0; }
+inline bool operator!=(const wchar_t* a, const wstring& b) { return b.compare(a) != 0; }
+inline bool operator< (const wchar_t* a, const wstring& b) { return b.compare(a) >  0; }
+inline bool operator> (const wchar_t* a, const wstring& b) { return b.compare(a) <  0; }
+inline bool operator<=(const wchar_t* a, const wstring& b) { return b.compare(a) >= 0; }
+inline bool operator>=(const wchar_t* a, const wstring& b) { return b.compare(a) <= 0; }
 
 inline void swap(wstring& a, wstring& b) { wstring t(a); a = b; b = t; }
 

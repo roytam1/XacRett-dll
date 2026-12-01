@@ -264,27 +264,39 @@ public:
 		return r;
 	}
 
+	/* DEC Alpha MSVC4 reports C2593 for string == string and
+	   string + string when these are namespace-scope operators:
+	   overload resolution sees more than one viable candidate.
+	   Member operators give exactly one candidate. */
+	bool operator==(const string& o) const { return compare(o) == 0; }
+	bool operator==(const char* s) const { return compare(s) == 0; }
+	bool operator!=(const string& o) const { return compare(o) != 0; }
+	bool operator!=(const char* s) const { return compare(s) != 0; }
+	string operator+(const string& o) const { string r(*this); r += o; return r; }
+	string operator+(const char* s) const { string r(*this); r += s; return r; }
+	string operator+(char c) const { string r(*this); r += c; return r; }
+
 private:
 	char*  p_;
 	size_t n_;
 	size_t cap_;
 };
 
-inline string operator+(const string& a, const string& b) { string r(a); r += b; return r; }
-inline string operator+(const string& a, const char* b)    { string r(a); r += b; return r; }
-inline string operator+(const char* a, const string& b)    { string r(a); r += b; return r; }
-inline string operator+(const string& a, char c)           { string r(a); r += c; return r; }
-
-inline bool operator==(const string& a, const string& b) { return a.compare(b) == 0; }
-inline bool operator==(const string& a, const char* b)    { return a.compare(b) == 0; }
-inline bool operator==(const char* a, const string& b)    { return b.compare(a) == 0; }
-inline bool operator!=(const string& a, const string& b) { return a.compare(b) != 0; }
-inline bool operator!=(const string& a, const char* b)    { return a.compare(b) != 0; }
-inline bool operator!=(const char* a, const string& b)    { return b.compare(a) != 0; }
 inline bool operator< (const string& a, const string& b) { return a.compare(b) <  0; }
 inline bool operator> (const string& a, const string& b) { return a.compare(b) >  0; }
 inline bool operator<=(const string& a, const string& b) { return a.compare(b) <= 0; }
 inline bool operator>=(const string& a, const string& b) { return a.compare(b) >= 0; }
+
+/* Only the "literal on the left" forms need namespace-scope
+   operators; the class itself owns the other overloads. */
+inline string operator+(const char* a, const string& b) { string r(a); r += b; return r; }
+
+inline bool operator==(const char* a, const string& b) { return b.compare(a) == 0; }
+inline bool operator!=(const char* a, const string& b) { return b.compare(a) != 0; }
+inline bool operator< (const char* a, const string& b) { return b.compare(a) >  0; }
+inline bool operator> (const char* a, const string& b) { return b.compare(a) <  0; }
+inline bool operator<=(const char* a, const string& b) { return b.compare(a) >= 0; }
+inline bool operator>=(const char* a, const string& b) { return b.compare(a) <= 0; }
 
 inline void swap(string& a, string& b) { string t(a); a = b; b = t; }
 
