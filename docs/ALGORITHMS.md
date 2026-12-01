@@ -134,9 +134,8 @@ Conventions:
 
 | Algorithm | Implemented in | Used by |
 |---|---|---|
-| SHA-1 (portable, MIT-0) | `wzaes/izsha1.c` (`iz_sha1_init/update/finish`, `iz_sha1_transform`) | `wzaes.c:hm_init/hm_update/hm_finish`, `iz_aes_init` (PBKDF2), `iz_aes_auth`; `EggCrypt.cpp` LEA path via `iz_pbkdf2_hmac_sha1`/`iz_hmac_sha1_*` |
-| SHA-1 (UnRAR, incl. RAR29 variant) | `unrar/sha1.cpp` (`sha1_init`, `sha1_process`, `sha1_process_rar29`, `sha1_done`) | `unrar/crypt3.cpp:CryptData::SetKey30` (RAR3 KDF) |
-| SHA-1 (GCA key files, `-p#file`) | `GcaSDK/gca_sha1.cpp` (`gcaSha1`, `gcaSha1Hex`) | `GcaSDK/gca_api.cpp:GetSpellFromKeyFile`, `GcaTool.cpp:GcaSpellFromArg` |
+| SHA-1 (one shared core, MIT-0) | `wzaes/izsha1.c` (`iz_sha1_init/update/finish`, `iz_sha1_block_with_w` exporting W[64..79], `iz_sha1_oneshot`) | `wzaes.c:hm_init/hm_update/hm_finish`, `iz_aes_init` (PBKDF2), `iz_aes_auth`; `EggCrypt.cpp` LEA path via `iz_pbkdf2_hmac_sha1`/`iz_hmac_sha1_*`; `GcaSDK/gca_sha1.cpp:gcaSha1/gcaSha1Hex` (one-shot + lower-case hex) -> `gca_api.cpp:GetSpellFromKeyFile`, `GcaTool.cpp:GcaSpellFromArg`; `unrar/sha1.cpp:SHA1Transform` (RAR3) |
+| RAR3 message mutation (non-standard SHA-1 glue, kept in UnRAR) | `unrar/sha1.cpp` (`sha1_init/process/done`; `sha1_process_rar29` writes the 16 last expanded words back into the input with `RawPut4`) | `unrar/crypt3.cpp:CryptData::SetKey30` (0x40000 rounds -> AES key + IV) |
 | SHA-256 (7-Zip SDK; `Sha256Prepare()` once first) | `sevenz/Sha256.c` (`Sha256Prepare`, `Sha256_Init/Update/Final`), `Sha256.h` | `SevenZCore.cpp:SevenZAesDeriveKey/SevenZSha256` |
 | SHA-256 (UnRAR) | `unrar/sha256.cpp` (`sha256_init/process/done/get`) | `unrar/crypt5.cpp:hmac_sha256/pbkdf2/ConvertHashToMAC`, `unrar/arcread.cpp:753,1100` |
 | SHA-512 (DGC variant: state emitted low-dword-first per 64-bit word, 16-byte padding length) | `DgcCrypt.cpp` (`DgcSha512::Init/Update/Final/State`, `DgcSha512Hex`) | `DgcCrypt.cpp:SetKey/Prng`, `DgcDecode.cpp:1314`, `DgdTool.cpp:32`, `DgdDecode.cpp:26` |

@@ -37,25 +37,31 @@ iz_sha1_hardware_active (void)
   return 0;
 }
 
-static void
-iz_sha1_transform (iz_sha1 *s, const unsigned char *p)
+void
+iz_sha1_block_with_w (iz_sha1 *s, const unsigned char *p, unsigned long w16[16])
 {
   unsigned long w[80], a, b, c, d, e, t, k, f;
   unsigned i;
-#ifdef IZ_SHA1_NI_ENABLED
-  if (iz_sha1_ni_available())
+
+  /* The accelerated paths do not materialise the expanded words, so the
+     RAR3 KDF (which needs them) always takes the portable path. */
+  if (w16 == NULL)
     {
-      iz_sha1_ni_transform(s, p);
-      return;
-    }
+#ifdef IZ_SHA1_NI_ENABLED
+      if (iz_sha1_ni_available())
+        {
+          iz_sha1_ni_transform(s, p);
+          return;
+        }
 #endif
 #ifdef IZ_ARM_SHA1_ENABLED
-  if (iz_arm_has(IZ_ARM_SHA1_BIT))
-    {
-      iz_arm_sha1_block(s->h, p);
-      return;
-    }
+      if (iz_arm_has(IZ_ARM_SHA1_BIT))
+        {
+          iz_arm_sha1_block(s->h, p);
+          return;
+        }
 #endif
+    }
 
   for (i = 0; i < 16; i++)
     {
@@ -111,7 +117,19 @@ iz_sha1_transform (iz_sha1 *s, const unsigned char *p)
   s->h[2] = IZ_SHA1_M32 (s->h[2] + c);
   s->h[3] = IZ_SHA1_M32 (s->h[3] + d);
   s->h[4] = IZ_SHA1_M32 (s->h[4] + e);
+  /* unrar's SHA1Transform leaves its cyclic 16-word workspace holding
+     W[64..79], and sha1_process_rar29 writes those words back into the
+     message.  Export the same words, not W[0..15]. */
+  if (w16 != NULL)
+    for (i = 0; i < 16; i++)
+      w16[i] = w[64 + i];
   iz_sha1_wipe (w, sizeof (w));
+}
+
+static void
+iz_sha1_transform (iz_sha1 *s, const unsigned char *p)
+{
+  iz_sha1_block_with_w (s, p, NULL);
 }
 
 void
@@ -185,6 +203,15 @@ iz_sha1_finish (iz_sha1 *s, unsigned char out[20])
     }
 
   iz_sha1_wipe (s, sizeof (*s));
+}
+
+void
+iz_sha1_oneshot (const unsigned char *p, size_t n, unsigned char out[20])
+{
+  iz_sha1 s;
+  iz_sha1_init (&s);
+  iz_sha1_update (&s, p, n);
+  iz_sha1_finish (&s, out);
 }
 
 #undef IZ_SHA1_M32

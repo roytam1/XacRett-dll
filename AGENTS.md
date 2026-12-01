@@ -1485,6 +1485,17 @@ Portable source fixes this forced (each verified VC6-clean):
   fixtures, SQX 191 member-pass matrix, VC6/VC4/Win64 builds.  No
   authentic encrypted SQX or RAR fixture exists here, so those two are
   certified by old-vs-new cipher equivalence, not by archive fixtures.
+- SHA-1 now has one core too: `wzaes/izsha1.c`.  `GcaSDK/gca_sha1.cpp`
+  is a one-shot/lower-case-hex wrapper over `iz_sha1_oneshot`; `unrar/
+  sha1.cpp` keeps only its `sha1_context` API, `sha1_done`, and the RAR3
+  message mutation: `sha1_process_rar29` writes the LAST 16 expanded words
+  (W[64..79], what unrar's cyclic workspace holds) back into the input.
+  `SHA1Transform` delegates to `iz_sha1_block_with_w`, which forces the
+  portable path whenever w16 is requested (the SHA-NI/ARM paths do not
+  materialise w[]).  Do not replace that loop with a standard SHA-1
+  stream - RAR3's KDF depends on the mutation.  Verified with NIST
+  vectors, 55 old-vs-new GCA digests, the full 0x40000-round RAR3 KDF
+  old-vs-new, the GCA key-file fixture, and VC6/VC4/Win64 builds.
 - `std::vector<yzFileStat>` needs a default ctor under STLport's
   eager member instantiation (C2512): trivial ones added (yz32lib,
   yz32lib_v1.h).
