@@ -482,7 +482,7 @@ call, so keep applying them:
   file); tar/zip routing spot checks unchanged (`.tar.lzma` 67,
   `.tar.xz` 68, `.tgz` 47, ZIP m10 43); 8 truncation/flip/garbage
   negatives refuse loud with no output and no hang.
-- UnRAR 7.2.7 (RAR 1.5-5.x; deliberate divergence, official does 2.x/3.x
+- UnRAR 7.30 (RAR 1.5-5.x; deliberate divergence, official does 2.x/3.x
   only): stable `RAR*` API made it a source drop-in (`Rar3Tool.cpp` glue
   untouched); VC6 port via `vc6compat/` shims (`stdint.h`, SDK headers)
   + `patchunrar7*.py` (`wchar_t`, `constexpr`/NSDMI/`auto`/range-for/
@@ -954,7 +954,7 @@ call, so keep applying them:
     their `fopen`; the derived-name branch
     matters there because `.gz`->`""` etc. still leaves things like
     `LONGNAME.DATA.ungzip`, which is not 8.3 either.
-  - **RAR**: `CRar3Tool` (unrar 7.2.7) IS the registered provider -
+  - **RAR**: `CRar3Tool` (unrar 7.30) IS the registered provider -
     `XacRett.cpp:20` defines `RAR_3X`, so the `#ifndef RAR_3X` branch
     that registers `CRarTool` (RarTool.cpp, the in-house reader) is
     never taken; RarTool.cpp is compiled but dead. So every RAR
@@ -1535,6 +1535,21 @@ Portable source fixes this forced (each verified VC6-clean):
   matrix, VC6/VC4/Win64 builds.  No authentic encrypted SQX fixture
   exists here, so SQX alone is certified by old-vs-new cipher
   equivalence; RAR now has authentic passworded fixtures.
+- Vendored UnRAR was updated from 7.23 to upstream 7.30 (commit
+  `cacdcb8`, two version bumps).  147 of the 159 upstream files merged by
+  3-way merge; the five conflicts (motw.hpp, os.hpp, pathfn.cpp,
+  rijndael.cpp, ulinks.cpp) kept our local shims.  Re-applied for VC6/VC4/Win64:
+  `constexpr` -> enum/`#define`, braced struct init -> `memset`, range-for ->
+  indexed loops, `vector::data()` -> `&v[0]`, 3-arg `swprintf` -> 2-arg,
+  literal-on-left `wstring +` -> `std::wstring(L"...")`; the 7.3.2 threaded
+  Reed-Solomon rewrite was kept at our proven 7.23 version (RAR volumes are
+  refused anyway).  `dll.hpp` gained new callback messages and wider
+  open-data fields, so both glue files (`Rar3Tool.cpp`, `OpenRar.cpp`) were
+  recompiled: the wide password request is answered from the command-line
+  password and `RARSetPassword` is called explicitly.  `UnRAR.lib` rebuilt.
+  Verified on VC6, VC4 and Win64: full RAR matrix, all five passworded
+  fixtures, `RAR13.RAR` and `aida64.rar` byte-exact.  A failed Win64 bisect
+  was traced to a contaminated hybrid experiment tree, not upstream 7.30.
 - SHA-1 now has one core too: `wzaes/izsha1.c`.  `GcaSDK/gca_sha1.cpp`
   is a one-shot/lower-case-hex wrapper over `iz_sha1_oneshot`; `unrar/
   sha1.cpp` keeps only its `sha1_context` API, `sha1_done`, and the RAR3

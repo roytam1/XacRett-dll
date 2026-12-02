@@ -111,7 +111,11 @@ void SetDirTime(const std::wstring &Name,RarTime *ftm,RarTime *ftc,RarTime *fta)
   }
 
   if (hFile==INVALID_HANDLE_VALUE)
+  {
+    if (ResetAttr)
+      SetFileAttr(Name,DirAttr);
     return;
+  }
   FILETIME fm,fc,fa;
   if (sm)
     ftm->GetWinFT(&fm);
@@ -221,10 +225,15 @@ bool FileExist(const std::wstring &Name)
 {
 #ifdef _WIN_ALL
   return GetFileAttr(Name)!=0xffffffff;
-#elif defined(ENABLE_ACCESS)
+#elif defined(_UNIX)
   std::string NameA;
   WideToChar(Name,NameA);
-  return access(NameA.c_str(),0)==0;
+  
+  struct stat st;
+  // Use lstat instead of stat to check existence of link itself instead of
+  // its target. So the overwrite function in Unix can properly detect
+  // and remove a symlink.
+  return lstat(NameA.c_str(),&st)==0;
 #else
   FindData FD;
   return FindFile::FastFind(Name,&FD);
@@ -532,6 +541,19 @@ bool DelDir(const std::wstring &Name)
   return Success;
 #endif
 }
+
+
+#if defined(_WIN_ALL) && !defined(SFX_MODULE)
+bool RecycleFile(std::wstring &Name)
+{
+  Name.resize(Name.size()+1); // SHFileOperation expects the name to end with \0\0.
+  SHFILEOPSTRUCT fop; memset(&fop,0,sizeof(fop));
+  fop.wFunc=FO_DELETE;
+  fop.fFlags=FOF_NOCONFIRMATION|FOF_SILENT|FOF_ALLOWUNDO;
+  fop.pFrom=Name.c_str();
+  return SHFileOperation(&fop)==0;
+}
+#endif
 
 
 #if defined(_WIN_ALL) && !defined(SFX_MODULE)

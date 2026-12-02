@@ -3,9 +3,9 @@
 void RarTime::GetLocal(RarLocalTime *lt)
 {
 #ifdef _WIN_ALL
-  FILETIME ft;
+  FILETIME ft; memset(&ft,0,sizeof(ft)); // Zero init structures to get the predictable result if conversion fails.
   GetWinFT(&ft);
-  FILETIME lft;
+  FILETIME lft; memset(&lft,0,sizeof(lft));
 
   if (WinNT() < WNT_VISTA)
   {
@@ -43,7 +43,7 @@ void RarTime::GetLocal(RarLocalTime *lt)
     }
   }
 
-  SYSTEMTIME st;
+  SYSTEMTIME st; memset(&st,0,sizeof(st));
   FileTimeToSystemTime(&lft,&st);
   lt->Year=st.wYear;
   lt->Month=st.wMonth;

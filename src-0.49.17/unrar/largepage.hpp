@@ -7,7 +7,7 @@ class LargePageAlloc
     #if defined(_MSC_VER) && (_MSC_VER < 1500) /* VC6 */
     static const wchar *LOCKMEM_SWITCH; /* def in .cpp (VC6_LP) */
     #else
-    static constexpr const wchar *LOCKMEM_SWITCH=L"isetup_privilege_lockmem";
+    #define LOCKMEM_SWITCH L"isetup_privilege_lockmem"
     #endif /* VC6 */
 
 

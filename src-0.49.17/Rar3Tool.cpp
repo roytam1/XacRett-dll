@@ -30,6 +30,16 @@ int CALLBACK unrar_callback(UINT msg, LPARAM usr_dat, LPARAM p1, LPARAM p2)
       strncpy((char *)p1, passwd, (size_t)p2);
       return 0;
     }
+  case UCM_NEEDPASSWORDW:
+    {
+      const char *passwd = rartool->GetPassword();
+      if (NULL == passwd) return -1;
+      wchar_t wide[1024];
+      int n = MultiByteToWideChar(CP_ACP,0,passwd,-1,wide,1024);
+      if (n<=0) return -1;
+      wcsncpy((wchar_t*)p1,wide,(size_t)p2);
+      return 0;
+    }
 
   default:
     return -1;
@@ -89,6 +99,7 @@ bool CRar3Tool::Extract(const char *fname, const char * /*ddir*/)
 		return false;
 
 	RARSetCallback(arc_h, unrar_callback, (LPARAM)this);
+	{ const char *pwarg=CTool::GetPasswordArg(); if (pwarg) RARSetPassword(arc_h,(char *)pwarg); }
 
 	RARHeaderData  hdr;
 	FILE* out=NULL;

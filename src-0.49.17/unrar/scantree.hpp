@@ -22,7 +22,7 @@ enum { MAXSCANDEPTH = MAXPATHSIZE/2 };
 #if defined(_MSC_VER) && (_MSC_VER < 1500) /* VC6 */
 enum { MAXSCANDEPTH = MAXPATHSIZE/2 };
 #else
-static constexpr size_t MAXSCANDEPTH = MAXPATHSIZE/2;
+enum { MAXSCANDEPTH = MAXPATHSIZE/2 };
 #endif /* VC6 */
 
 #endif /* VC6 */

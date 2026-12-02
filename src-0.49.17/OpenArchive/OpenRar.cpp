@@ -361,6 +361,15 @@ static int CALLBACK rar5_callback(UINT msg, LPARAM usr_dat, LPARAM p1, LPARAM p2
 		strncpy((char *)p1, pw, (size_t)p2);
 		return 0;
 	}
+	if (msg == UCM_NEEDPASSWORDW) {
+		const char *pw=CTool::GetPasswordArg();
+		if(!pw||!p1||!p2) return -1;
+		wchar_t wide[1024];
+		int n=MultiByteToWideChar(CP_ACP,0,pw,-1,wide,1024);
+		if(n<=0) return -1;
+		wcsncpy((wchar_t*)p1,wide,(size_t)p2);
+		return 0;
+	}
 	return -1; /* refuse volumes: no interactive channel */
 }
 
