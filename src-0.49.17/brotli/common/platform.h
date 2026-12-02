@@ -31,7 +31,7 @@
 #include <brotli/port.h>  /* IWYU pragma: export */
 #include <brotli/types.h>  /* IWYU pragma: export */
 
-#if BROTLI_MSVC_VERSION_CHECK(18, 0, 0)
+#if BROTLI_MSVC_VERSION_CHECK(18, 0, 0) && !defined(OLDSDK)
 #include <intrin.h>
 #endif
 
@@ -545,7 +545,7 @@ static BROTLI_INLINE uint32_t BrotliBsf64Msvc(uint64_t x) {
 #if BROTLI_GNUC_HAS_BUILTIN(__builtin_clz, 3, 4, 0) || \
     BROTLI_INTEL_VERSION_CHECK(16, 0, 0)
 #define BROTLI_BSR32(x) (31u ^ (uint32_t)__builtin_clz(x))
-#elif BROTLI_MSVC_VERSION_CHECK(18, 0, 0)
+#elif BROTLI_MSVC_VERSION_CHECK(18, 0, 0) && !defined(OLDSDK)
 static BROTLI_INLINE uint32_t BrotliBsr32Msvc(uint32_t x) {
   unsigned long msb;
   _BitScanReverse(&msb, x);
