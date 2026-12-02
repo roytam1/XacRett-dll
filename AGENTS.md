@@ -1485,6 +1485,18 @@ Portable source fixes this forced (each verified VC6-clean):
   AE-3 init/encrypt/final old-vs-new, 7zAES and all passworded RAR5
   fixtures on VC6/VC4/Win64.  Build units added to `.dsp`, `Makefile.vc4`
   and `Makefile.win64`; `UnRAR.lib` rebuilt after the unrar change.
+- The upstream zstd 1.6.0 checkout in the workarea root was NOT copied
+  into `zstd/`: 14 of our 29 vendored files have local VC6 shims and
+  upstream touches 26 of them.  Only the decoder robustness hunks were
+  ported (NULL/OOB pointer arithmetic, stale literals after wrap, split
+  literal overrun, unrepresentable bounds, empty-block validation,
+  forced-X2 Huffman table, zero-byte output history); DDict/streaming
+  DCtx/allocator fixes are unused here.  The 1.6.0 prefetch guard was
+  re-guarded with `_MSC_VER >= 1400` because VC6 lacks `_MM_HINT_T1`.
+  Version macros stay 1.5.6; see `zstd/KI.README`.  Upstream UnRAR
+  (7.30 beta 2) was likewise not copied: 72 of 151 vendored files carry
+  local patches and upstream changes 79, so any future update needs a
+  per-file re-port, not a checkout copy.
 - DEC Alpha MSVC4 also hits C1056 (macro expansion space) on
   `unsqx/crypt/aes/aestab.c:229`, where `isb_data(v3)` expands four
   256-entry formula lists in one declaration.  The five enabled
