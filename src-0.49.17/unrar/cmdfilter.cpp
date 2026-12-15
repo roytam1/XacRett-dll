@@ -165,7 +165,7 @@ void CommandData::SetTimeFilters(const wchar *Mod,bool Before,bool Age)
   // because termination 0 is a part of string for wcschr. This check is
   // important when we set Mod to "m" above.
   for (;*Mod!=0 && wcschr(L"MCAOmcao",*Mod)!=NULL;Mod++)
-    switch(toupperw(*Mod))
+    switch(etoupperw(*Mod))
     {
       case 'M': 
         if (Before)
@@ -360,7 +360,7 @@ void CommandData::SetStoreTimeMode(const wchar *S)
       Mode=EXTTIME_NONE;
     if (S[1]=='1')
       Mode=EXTTIME_1S;
-    switch(toupperw(*S))
+    switch(etoupperw(*S))
     {
       case 'M':
         xmtime=Mode;

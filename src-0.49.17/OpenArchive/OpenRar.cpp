@@ -370,7 +370,7 @@ static int CALLBACK rar5_callback(UINT msg, LPARAM usr_dat, LPARAM p1, LPARAM p2
 		wcsncpy((wchar_t*)p1,wide,(size_t)p2);
 		return 0;
 	}
-	return -1; /* refuse volumes: no interactive channel */
+return -1; /* refuse volumes: no interactive channel */
 }
 
 bool COpenRar::FindSub5(INDIVIDUALINFO *lpSubInfo)

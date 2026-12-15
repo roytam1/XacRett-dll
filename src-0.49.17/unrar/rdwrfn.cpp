@@ -17,6 +17,7 @@ void ComprDataIO::Init()
   UnpackToMemory=false;
   UnpPackedSize=0;
   UnpPackedLeft=0;
+  UnpUnpackedSize=0;
   ShowProgress=true;
   TestMode=false;
   SkipUnpCRC=false;
@@ -63,11 +64,13 @@ int ComprDataIO::UnpRead(byte *Addr,size_t Count)
     Count &= ~CRYPT_BLOCK_MASK;
 #endif
   
-  int ReadSize=0,TotalRead=0;
+  int ReadSize,TotalRead=0;
   byte *ReadAddr;
   ReadAddr=Addr;
   while (Count > 0)
   {
+    ReadSize = 0;
+
     Archive *SrcArc=(Archive *)SrcFile;
 
     if (UnpackFromMemory)
@@ -143,21 +146,23 @@ int ComprDataIO::UnpRead(byte *Addr,size_t Count)
     CommandData *Cmd=SrcArc->GetCommandData();
     CheckRuntime(Cmd->StartRuntime,Cmd->MaxRuntime,SrcArc->FileName);
   }
-  if (ReadSize!=-1)
-  {
-    ReadSize=TotalRead;
-#ifndef RAR_NOCRYPT
-    if (Decryption)
-      Decrypt->DecryptBlock(Addr,ReadSize);
-#endif
-  }
+
   Wait();
-  return ReadSize;
+
+  if (ReadSize==-1)
+    return -1;
+#ifndef RAR_NOCRYPT
+  if (Decryption)
+    Decrypt->DecryptBlock(Addr,TotalRead);
+#endif
+  return TotalRead;
 }
 
 
 void ComprDataIO::UnpWrite(byte *Addr,size_t Count)
 {
+
+  Count=(size_t)Min(uint64(UnpUnpackedSize-CurUnpWrite),Count);
 
   CommandData *Cmd=((Archive *)SrcFile)->GetCommandData();
   CheckRuntime(Cmd->StartRuntime,Cmd->MaxRuntime,SrcFile->FileName);

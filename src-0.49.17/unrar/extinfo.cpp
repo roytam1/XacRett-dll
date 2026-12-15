@@ -122,7 +122,15 @@ bool IsRelativeSymlinkSafe(CommandData *Cmd,const std::wstring &SrcName,std::wst
               (IsPathDiv(TargetName[Pos+2]) || TargetName[Pos+2]==0) &&
               (Pos==0 || IsPathDiv(TargetName[Pos-1]));
     if (Dot2)
+    {
+//#ifdef _UNIX
+      // We allow only leading "../", 3 characters per one up level.
+      if (UpLevels*3!=Pos) // 3 chars per "../".
+        return false;
+//#endif
+
       UpLevels++;
+    }
   }
   // If link target includes "..", it must not have another links in its
   // source path, because they can bypass our safety check. For example,
@@ -131,10 +139,10 @@ bool IsRelativeSymlinkSafe(CommandData *Cmd,const std::wstring &SrcName,std::wst
   // file "dir/lnk1/lnk2/poc.txt" last.
   // Do not confuse with link chains in target, this is in link source path.
   // It is important for Windows too, though this check can be omitted
-  // if LinksToDirs is invoked in Windows as well.
+  // if LinksToDirs() is invoked in Windows as well.
   if (UpLevels>0 && LinkInPath(PrepSrcName))
     return false;
-    
+
   // We could check just prepared src name, but for extra safety
   // we check both original (as from archive header) and prepared
   // (after applying the destination path and -ep switches) names.

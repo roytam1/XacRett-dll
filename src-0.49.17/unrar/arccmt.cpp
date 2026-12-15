@@ -81,15 +81,16 @@ bool Archive::DoGetComment(std::wstring &CmtData)
     DataIO.SetFiles(this,NULL);
     DataIO.EnableShowProgress(false);
     DataIO.SetPackedSizeToRead(CmtLength);
+    DataIO.SetUnpackedSizeToWrite(UnpCmtLength);
     DataIO.UnpHash.Init(HASH_CRC32,1);
     DataIO.SetNoFileHeader(true); // this->FileHead is not filled yet.
 
     Unpack CmtUnpack(&DataIO);
     CmtUnpack.Init(0x10000,false);
     CmtUnpack.SetDestSize(UnpCmtLength);
-    CmtUnpack.DoUnpack(CommHead.UnpVer,false);
+    bool UnpSuccess=CmtUnpack.DoUnpack(CommHead.UnpVer,false);
 
-    if (Format!=RARFMT14 && (DataIO.UnpHash.GetCRC32()&0xffff)!=CommHead.CommCRC)
+    if (!UnpSuccess || Format!=RARFMT14 && (DataIO.UnpHash.GetCRC32()&0xffff)!=CommHead.CommCRC)
     {
       uiMsg(UIERROR_CMTBROKEN,FileName);
       return false;

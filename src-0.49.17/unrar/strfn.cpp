@@ -182,6 +182,9 @@ unsigned char etoupper(unsigned char c)
 
 // Fast toupper for English only input and output. Additionally to speed,
 // it also avoids Turkish small i to big I with dot conversion problem.
+// This problem seems to be Unix only, because according to CharUpperW
+// description, it converts English i to English uppercae I even when
+// the current language is Turkish.
 // We do not define 'c' as 'int' to avoid necessity to cast all
 // signed wchars passed to this function to unsigned char.
 wchar etoupperw(wchar c)

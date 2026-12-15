@@ -374,6 +374,7 @@ void uiMsgStore::Msg()
       break;
     case UIERROR_SKIPUNSAFELINK:
       Log(NULL,St(MSkipUnsafeLink),Str[0],Str[1]);
+      mprintf(L"\n"); // To not interfere with progress percent.
       break;
     case UIERROR_MAXMEMORY:
       Log(Str[0],St(MMemoryExceeded),Num64[0],Num64[1]);

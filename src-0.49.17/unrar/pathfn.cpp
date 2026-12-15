@@ -68,13 +68,17 @@ size_t ConvertPath(const std::wstring *SrcPath,std::wstring *DestPath)
         }
     }
 
-    // Skip any amount of .\ and ..\ in the beginning of path.
-    for (size_t J=I;J<S.size();J++)
-      if (IsPathDiv(S[J]))
-        I=J+1;
+    // Skip any amount of .\ and ..\ in the beginning of path, also as
+    // any amount of dots in the last path component.
+    for (size_t J=I;J<=S.size();J++)
+      if (J==S.size()) // Reached path end while scanning dots.
+        I=J; // Return the empty path.
       else
-        if (S[J]!='.')
-          break;
+        if (IsPathDiv(S[J]))
+          I=J+1;
+        else
+          if (S[J]!='.')
+            break;
     if (I==DestPos) // If nothing was removed.
       break;
     DestPos=I;
@@ -858,7 +862,7 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
     }
     if (QuoteMode)
       continue;
-    int CurChar=toupperw(Mask[I]);
+    int CurChar=etoupperw(Mask[I]);
     if (CurChar=='H')
       MAsMinutes=2; // Treat next two 'M' after 'H' as minutes.
     if (CurChar=='D' || CurChar=='Y')
@@ -875,15 +879,15 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
       else
       {
         // Treat 3 or more 'M' as a month name and replace with 'O'.
-        if (I+2<Mask.size() && toupperw(Mask[I+1])=='M' && toupperw(Mask[I+2])=='M')
-          for (uint J=I;J<Mask.size() && toupperw(Mask[J])=='M';J++)
+        if (I+2<Mask.size() && etoupperw(Mask[I+1])=='M' && etoupperw(Mask[I+2])=='M')
+          for (uint J=I;J<Mask.size() && etoupperw(Mask[J])=='M';J++)
             Mask[J]='O';
       }
     if (CurChar=='N')
     {
       uint Digits=GetDigits(ArcNumber);
       uint NCount=0;
-      while (toupperw(Mask[I+NCount])=='N')
+      while (etoupperw(Mask[I+NCount])=='N')
         NCount++;
 
       // Here we ensure that we have enough 'N' characters to fit all digits
@@ -961,7 +965,7 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
     }
     if (QuoteMode)
       continue;
-    const wchar *ChPtr=wcschr(MaskChars,toupperw(Mask[M]));
+    const wchar *ChPtr=wcschr(MaskChars,etoupperw(Mask[M]));
     if (ChPtr!=nullptr)
     {
       size_t FieldPos=ChPtr-MaskChars;
@@ -983,7 +987,7 @@ static void GenArcName(std::wstring &ArcName,const std::wstring &GenerateMask,ui
       QuoteMode=(Mask[N]=='{');
       continue;
     }
-    const wchar *ChPtr=wcschr(MaskChars,toupperw(Mask[N]));
+    const wchar *ChPtr=wcschr(MaskChars,etoupperw(Mask[N]));
     if (ChPtr==NULL || QuoteMode)
     {
       DateText[J]=Mask[N];
@@ -1187,7 +1191,7 @@ void MakeNameCompatible(std::wstring &Name)
               break;
             }
             else
-              if (Devices[J][K]!=toupperw(s[K]))
+              if (Devices[J][K]!=etoupperw(s[K]))
                 break;
       if (MatchFound)
       {

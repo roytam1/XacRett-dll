@@ -869,6 +869,7 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
       DataIO.UnpHash.Init(Arc.FileHead.FileHash.Type,Cmd->Threads);
       DataIO.PackedDataHash.Init(Arc.FileHead.FileHash.Type,Cmd->Threads);
       DataIO.SetPackedSizeToRead(Arc.FileHead.PackSize);
+      DataIO.SetUnpackedSizeToWrite(Arc.FileHead.UnpSize);
       DataIO.SetFiles(&Arc,&CurFile);
       DataIO.SetTestMode(TestMode);
       DataIO.SetSkipUnpCRC(SkipSolid);
@@ -940,7 +941,9 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
             FindData FD;
             if (!Cmd->AbsoluteLinks && FindFile::FastFind(NameExisting,&FD,true) && FD.IsLink)
             {
-              uiMsg(UIERROR_SKIPUNSAFELINK,std::wstring(L"hardlink->symlink: ")+DestFileName,NameExisting);
+              const wchar *LinkType=Type==FSREDIR_HARDLINK ?
+                L"hardlink->symlink: " : L"reference->symlink: ";
+              uiMsg(UIERROR_SKIPUNSAFELINK,std::wstring(LinkType)+DestFileName,NameExisting);
             }
             else
               if (Type==FSREDIR_HARDLINK)
@@ -1018,13 +1021,21 @@ bool CmdExtract::ExtractCurrentFile(Archive &Arc,size_t HeaderSize,bool &Repeat)
             }
 
             Unp->SetDestSize(Arc.FileHead.UnpSize);
+            bool UnpSuccess;
 #ifndef SFX_MODULE
             // RAR 1.3 - 1.5 archives do not set per file solid flag.
             if (Arc.Format!=RARFMT50 && Arc.FileHead.UnpVer<=15)
-              Unp->DoUnpack(15,FileCount>1 && Arc.Solid);
+              UnpSuccess=Unp->DoUnpack(15,FileCount>1 && Arc.Solid);
             else
 #endif
-              Unp->DoUnpack(Arc.FileHead.UnpVer,Arc.FileHead.Solid);
+              UnpSuccess=Unp->DoUnpack(Arc.FileHead.UnpVer,Arc.FileHead.Solid);
+            if (!UnpSuccess)
+            {
+              ErrHandler.ArcBrokenMsg(Arc.FileName);
+              // We didn't unpack anything and do not want to display "OK"
+              // if checksum accidentally matches, if stored CRC is 0.
+              ShowChecksum=false;
+            }
           }
 
       Arc.SeekToNext();
@@ -1227,6 +1238,14 @@ bool CmdExtract::ExtractFileCopy(File &New,const std::wstring &ArcName,const std
         // it is faster to move the file instead of copying and deleting it.
         bool RefMove=RefList[I].RefCount-- == 1;
         TmpExisting=RefList[I].TmpName;
+
+        FindData FD;
+        if (!Cmd->AbsoluteLinks && FindFile::FastFind(TmpExisting,&FD,true) && FD.IsLink)
+        {
+          uiMsg(UIERROR_SKIPUNSAFELINK,std::wstring(L"reference->symlink: ")+NameNew,RedirName);
+          return false;
+        }
+        
         if (RefMove) // Only one reference left for this temporary file.
         {
           New.Delete(); // Delete the previously opened destination file.
@@ -1345,6 +1364,11 @@ void CmdExtract::ExtrPrepareName(Archive &Arc,const std::wstring &ArcFileName,st
         RemoveNameFromPath(DestName);
         break;
     }
+    
+    std::wstring BaseName=PointToName(DestName);
+    if (BaseName==L"." || BaseName==L"..")
+      DestName+=L"_";
+
     AddEndSlash(DestName);
   }
 #endif
@@ -1381,7 +1405,7 @@ void CmdExtract::ExtrPrepareName(Archive &Arc,const std::wstring &ArcFileName,st
   {
     // We do not use a user specified destination path when extracting
     // absolute paths in -ep3 mode.
-    wchar DiskLetter=toupperw(CurName[0]);
+    wchar DiskLetter=etoupperw(CurName[0]);
     if (DiskLetter>='A' && DiskLetter<='Z' && CurName[1]=='_' && IsPathDiv(CurName[2]))
       DestName=CurName.substr(0,1) + L':' + CurName.substr(2);
     else
@@ -1524,13 +1548,21 @@ void CmdExtract::ExtrCreateDir(Archive &Arc,const std::wstring &ArcFileName)
   bool DirExist=false;
   if (MDCode!=MKDIR_SUCCESS)
   {
-    DirExist=FileExist(DestFileName);
-    if (DirExist && !IsDir(GetFileAttr(DestFileName)))
+    FindData FD;
+    DirExist=FindFile::FastFind(DestFileName,&FD,true);
+
+    if (DirExist && (!FD.IsDir || FD.IsLink))
     {
       // File with name same as this directory exists. Propose user
-      // to overwrite it.
+      // to overwrite it. Also propose to overwrite preexisting directory
+      // links, so we do not set time and attributes to their targets,
+      // which can be outside of extraction destination path.
       bool UserReject;
       FileCreate(Cmd,nullptr,DestFileName,&UserReject,Arc.FileHead.UnpSize,&Arc.FileHead.mtime,FILECR_FOLDER);
+      if (UserReject)
+        return;
+      if (FD.IsDir && FD.IsLink)
+        DelDir(DestFileName); // For links to dirs. FileCreate() can't delete them.
       DirExist=false;
     }
     if (!DirExist)

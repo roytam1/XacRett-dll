@@ -16,6 +16,11 @@
 #include <stdexcept> // For std::length_error.
 #include <memory> // For automatic pointers.
 #include <algorithm>
+#if defined(_MSC_VER) && (_MSC_VER < 1200) /* VC4 has <limits.h> only */
+#include <limits.h>
+#else
+#include <climits>
+#endif
 
 #ifdef _WIN_ALL
 
@@ -172,6 +177,7 @@ typedef ULONG DWORD_PTR; /* VC6: no basetsd.h (VC6_DWORDPTR) */
 #include <signal.h>
 #include <utime.h>
 #include <locale.h>
+#include <termios.h> // For password input.
 
 #ifdef __GNUC__
   #if defined(__i386__) || defined(__x86_64__)

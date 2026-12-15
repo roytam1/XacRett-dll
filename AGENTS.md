@@ -482,7 +482,7 @@ call, so keep applying them:
   file); tar/zip routing spot checks unchanged (`.tar.lzma` 67,
   `.tar.xz` 68, `.tgz` 47, ZIP m10 43); 8 truncation/flip/garbage
   negatives refuse loud with no output and no hang.
-- UnRAR 7.30 (RAR 1.5-5.x; deliberate divergence, official does 2.x/3.x
+- UnRAR 7.3.3 (RAR 1.5-5.x; deliberate divergence, official does 2.x/3.x
   only): stable `RAR*` API made it a source drop-in (`Rar3Tool.cpp` glue
   untouched); VC6 port via `vc6compat/` shims (`stdint.h`, SDK headers)
   + `patchunrar7*.py` (`wchar_t`, `constexpr`/NSDMI/`auto`/range-for/
@@ -954,7 +954,7 @@ call, so keep applying them:
     their `fopen`; the derived-name branch
     matters there because `.gz`->`""` etc. still leaves things like
     `LONGNAME.DATA.ungzip`, which is not 8.3 either.
-  - **RAR**: `CRar3Tool` (unrar 7.30) IS the registered provider -
+  - **RAR**: `CRar3Tool` (unrar 7.3.3) IS the registered provider -
     `XacRett.cpp:20` defines `RAR_3X`, so the `#ifndef RAR_3X` branch
     that registers `CRarTool` (RarTool.cpp, the in-house reader) is
     never taken; RarTool.cpp is compiled but dead. So every RAR
@@ -1493,10 +1493,10 @@ Portable source fixes this forced (each verified VC6-clean):
   forced-X2 Huffman table, zero-byte output history); DDict/streaming
   DCtx/allocator fixes are unused here.  The 1.6.0 prefetch guard was
   re-guarded with `_MSC_VER >= 1400` because VC6 lacks `_MM_HINT_T1`.
-  Version macros stay 1.5.6; see `zstd/KI.README`.  Upstream UnRAR
-  (7.30 beta 2) was likewise not copied: 72 of 151 vendored files carry
-  local patches and upstream changes 79, so any future update needs a
-  per-file re-port, not a checkout copy.
+  Version macros stay 1.5.6; see `zstd/KI.README`.  Upstream UnRAR was
+  not copied wholesale either: 72 of 151 vendored files carry local
+  patches, so the 7.30 and 7.3.3 updates used 3-way merges of those
+  patches with the upstream revisions, never a checkout copy.
 - DEC Alpha MSVC4 also hits C1056 (macro expansion space) on
   `unsqx/crypt/aes/aestab.c:229`, where `isb_data(v3)` expands four
   256-entry formula lists in one declaration.  The five enabled
@@ -1548,7 +1548,15 @@ Portable source fixes this forced (each verified VC6-clean):
   recompiled: the wide password request is answered from the command-line
   password and `RARSetPassword` is called explicitly.  `UnRAR.lib` rebuilt.
   Verified on VC6, VC4 and Win64: full RAR matrix, all five passworded
-  fixtures, `RAR13.RAR` and `aida64.rar` byte-exact.  A failed Win64 bisect
+  fixtures, `RAR13.RAR` and `aida64.rar` byte-exact.  Upstream then moved to 7.3.3 (final 7.30, commit `b0aa947`): only 29
+  files changed, applied on top of our patched 7.30 tree; the six rejects
+  were resolved by hand and the 7.3.3 `etoupperw` renames, allocation
+  constant/accounting and new link-type message were ported.  VC4 also
+  needs `<limits.h>` instead of `<climits>`, and `INT64_MAX` is defined
+  locally in `smallfn.cpp`.  All three toolchains still pass the RAR
+  matrix.  Note: `unrar` upstream release numbering and the internal
+  `RARVER_*` macros differ (7.3.3 == 7.30 final).
+  A failed Win64 bisect
   was traced to a contaminated hybrid experiment tree, not upstream 7.30.
 - SHA-1 now has one core too: `wzaes/izsha1.c`.  `GcaSDK/gca_sha1.cpp`
   is a one-shot/lower-case-hex wrapper over `iz_sha1_oneshot`; `unrar/

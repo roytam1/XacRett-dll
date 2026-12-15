@@ -11,6 +11,9 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
   int OwnerSize=strlen(OwnerName)+1;
   int GroupSize=Arc.SubHead.SubData.size()-OwnerSize;
   char *GroupName=(char *)&Arc.SubHead.SubData[OwnerSize];
+
+  // Unlike OwnerName, GroupName isn't zero terminated. So convert it to
+  // zero terminated std::string.
   std::string GroupStr(GroupName,GroupName+GroupSize);
 
   struct passwd *pw;
@@ -25,7 +28,7 @@ void ExtractUnixOwner30(Archive &Arc,const wchar *FileName)
   struct group *gr;
   if ((gr=getgrnam(GroupStr.c_str()))==NULL)
   {
-    uiMsg(UIERROR_UOWNERGETGROUPID,Arc.FileName,GetWide(GroupName));
+    uiMsg(UIERROR_UOWNERGETGROUPID,Arc.FileName,GetWide(GroupStr.c_str()));
     ErrHandler.SetErrorCode(RARX_WARNING);
     return;
   }

@@ -840,6 +840,9 @@ size_t Archive::ReadHeader50()
         hd->UnpSize=Raw.GetV();
 
         hd->UnknownUnpSize=(hd->FileFlags & FHFL_UNPUNKNOWN)!=0;
+        // We use this size in ComprDataIO::SetUnpackedSizeToWrite().
+        // So if size is unknown, such as in stdin volumes, set it larger
+        // than any real file size to write all available data.
         if (hd->UnknownUnpSize)
           hd->UnpSize=INT64NDF;
 
@@ -1484,6 +1487,7 @@ bool Archive::ReadSubData(std::vector<byte> *UnpData,File *DestFile,bool TestMod
       return false;
   SubDataIO.UnpHash.Init(SubHead.FileHash.Type,1);
   SubDataIO.SetPackedSizeToRead(SubHead.PackSize);
+  SubDataIO.SetUnpackedSizeToWrite(SubHead.UnpSize);
 
   // We would need to either reuse extraction DataIO or set
   // SubDataIO.TotalArcSize to display progress.
@@ -1494,12 +1498,14 @@ bool Archive::ReadSubData(std::vector<byte> *UnpData,File *DestFile,bool TestMod
   SubDataIO.UnpVolume=SubHead.SplitAfter;
   SubDataIO.SetSubHeader(&SubHead,NULL);
   Unpack.SetDestSize(SubHead.UnpSize);
+
+  bool UnpSuccess=true;
   if (SubHead.Method==0)
     CmdExtract::UnstoreFile(SubDataIO,SubHead.UnpSize);
   else
-    Unpack.DoUnpack(SubHead.UnpVer,false);
+    UnpSuccess=Unpack.DoUnpack(SubHead.UnpVer,false);
 
-  if (!SubDataIO.UnpHash.Cmp(&SubHead.FileHash,SubHead.UseHashKey ? SubHead.HashKey:NULL))
+  if (!UnpSuccess || !SubDataIO.UnpHash.Cmp(&SubHead.FileHash,SubHead.UseHashKey ? SubHead.HashKey:NULL))
   {
     uiMsg(UIERROR_SUBHEADERDATABROKEN,FileName,SubHead.FileName);
     ErrHandler.SetErrorCode(RARX_CRC);

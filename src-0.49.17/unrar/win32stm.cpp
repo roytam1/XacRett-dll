@@ -96,13 +96,14 @@ void ExtractStreams20(Archive &Arc,const std::wstring &FileName)
     Unpack.Init(0x10000,false);
 
     DataIO.SetPackedSizeToRead(Arc.StreamHead.DataSize);
+    DataIO.SetUnpackedSizeToWrite(Arc.StreamHead.UnpSize);
     DataIO.EnableShowProgress(false);
     DataIO.SetFiles(&Arc,&CurFile);
     DataIO.UnpHash.Init(HASH_CRC32,1);
     Unpack.SetDestSize(Arc.StreamHead.UnpSize);
-    Unpack.DoUnpack(Arc.StreamHead.UnpVer,false);
+    bool UnpSuccess=Unpack.DoUnpack(Arc.StreamHead.UnpVer,false);
 
-    if (Arc.StreamHead.StreamCRC!=DataIO.UnpHash.GetCRC32())
+    if (!UnpSuccess || Arc.StreamHead.StreamCRC!=DataIO.UnpHash.GetCRC32())
     {
       uiMsg(UIERROR_STREAMBROKEN,Arc.FileName,StreamName);
       ErrHandler.SetErrorCode(RARX_CRC);

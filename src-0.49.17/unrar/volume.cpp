@@ -175,6 +175,7 @@ bool MergeArchive(Archive &Arc,ComprDataIO *DataIO,bool ShowFileName,wchar Comma
     {
       DataIO->UnpVolume=hd->SplitAfter;
       DataIO->SetPackedSizeToRead(hd->PackSize);
+      DataIO->SetUnpackedSizeToWrite(hd->UnpSize);
     }
 
     DataIO->AdjustTotalArcSize(&Arc);
