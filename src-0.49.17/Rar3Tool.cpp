@@ -100,7 +100,6 @@ bool CRar3Tool::Extract(const char *fname, const char * /*ddir*/)
 
 	RARSetCallback(arc_h, unrar_callback, (LPARAM)this);
 	{ const char *pwarg=CTool::GetPasswordArg(); if (pwarg) RARSetPassword(arc_h,(char *)pwarg); }
-	{ const char *pwarg=CTool::GetPasswordArg(); if (pwarg) RARSetPassword(arc_h,(char *)pwarg); }
 
 	RARHeaderData  hdr;
 	FILE* out=NULL;
