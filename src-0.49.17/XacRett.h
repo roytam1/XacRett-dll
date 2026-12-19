@@ -296,7 +296,8 @@ typedef struct {
 #define ARCHIVETYPE_SIT5	89
 #define ARCHIVETYPE_SITX	90
 #define ARCHIVETYPE_BLAKHOLE	91
+#define ARCHIVETYPE_HKI		92
 
-#define NUM_ARCHIVETYPE		91
+#define NUM_ARCHIVETYPE		92
 
 #endif

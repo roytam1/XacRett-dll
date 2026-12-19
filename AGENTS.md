@@ -4654,6 +4654,60 @@ wrong/absent passwords, truncation/payload-flips/zero-size block/missing volume/
 volume all failing loudly with no output or hang.  Also fixed the stale `attrib` parse
 and the CRC check that were absent from unimp.
 
+## WinHKI (.hki archives) -- DONE
+
+`ARCHIVETYPE_HKI` 92 (`CHkiTool` / `COpenHki`, engine `HkiDecode.cpp`,
+crypto `HkiCrypt.cpp`, PPMd `HkiPpmd.cpp`).  Format from the `winhki/`
+RE project in the workarea root (WinHKI 1.84 / FlexCompress): ZIP-like
+local/central/EOCD records with HKI signatures, a 50-byte per-member
+data header and independent chunks compressed with zlib (method 254),
+bzip2 (253), PPMd var. H (252) or stored (255); plain ZIP-branch 0/8
+stored/deflate are also accepted.  Next type after BlakHole.
+
+- **Reuse**: zlib inflate (standard zlib stream, `inflateInit2(15)`
+  rather than `uncompress()` because the Deflate64 patch sets
+  `MAX_WBITS=16`) and libbzip2 chunk decoders; `wzaes/wzaes.c` gained
+  `iz_aesblk_init_hki256` for the FlexCompress Rijndael-256 key
+  schedule (standard AES-128 uses the existing initializer); Blowfish
+  uses the shared `unsqx/crypt/bf/bf_crypt.c` core.  New code supplies
+  RipeMD-128/256, DES/3TDES (the HKI 24-byte parallel-block variant),
+  Twofish (Flex `A + (B >> 1)` key-schedule tweak), Square and the
+  FlexCompress feedback mode (state starts at 0xFF; full-block
+  decryption P=D(C)^S, partial block XOR E(S); fresh state per verifier
+  and per chunk).  `HkiPpmd.cpp` is a decoder-only port of the PPMd
+  var. H model/range coder reconstructed in `winhki/ppmd.c` (not a
+  vendored source; the reference tree is not tracked).
+- **Filenames/passwords**: flags bit 0 marks filenames encrypted with
+  Rijndael-256 under the fixed password `101007681`; `HkiOpen` decrypts
+  them for listing/extraction without needing the user password.  Entry
+  data uses the FlexCompress algorithm ID from header+22 (0..7): the
+  16-byte verifier is decrypted and CRC-32 checked before creating
+  output; extraction uses `GetPassword()` (`-p` works headless, up to 3
+  interactive tries), wrong password fails loudly with no output.  The
+  per-chunk compressed output may exceed the header chunk-size field
+  (e.g. the one-chunk 1.7 MB bzip2 fixture); decompression capacity is
+  the remaining member size, members are capped at 256 MB.
+- **Integrity/safety**: CRC-32 is checked for verifier and full output,
+  truncation/chunk bounds/central-entry signatures/name bounds/embedded
+  NULs are refused, partial output is deleted on failure, paths use
+  `pathMake` (+ 8.3 fallback) and `-j`/`arcproc`/directory entries work.
+  PPMd model state lives in a per-call struct; file listing is shared
+  with extraction.  `Check` requires HKI local/EOCD signatures so plain
+  ZIPs are not claimed.
+
+Fixtures: `fixtures/hki/` (five archives from `winhki/hki.exe`: bzip2,
+PPMd, deflate, stored and Rijndael-256 encrypted with password `secret`).
+All extract the 18340-byte house `LICENCE` on VC6, VC4 and Win64; the
+original `winhki/orig/unhki.exe` extracts all four plain fixtures; the
+reconstruction `hki.exe t -p secret` accepts all five.  TEMP verification
+covered the full 8-cipher x methods 1-3 + stored matrix (including
+encrypted filenames, wrong-password negatives), all 40 extractable
+hkitest archives (bzip2/PPMd/zlib/stored, multi-chunk up to 2.6 MB,
+empty files, subdirectories, `HKI\\x01` new local signature) byte-exact
+against `winhki/hki.exe` (the four malformed samples fail in both), synthetic
+plain method 0/8 branches, non-`-j` path extraction, 8.3 fallback, and
+26 malformed/truncated negative mutations.
+
 ## Reproducing the compressed tables
 
 Both table-compression steps are reproducible entirely from the tree:

@@ -450,6 +450,22 @@ SOURCE=.\BlakHoleTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\HkiCrypt.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiDecode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiPpmd.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiTool.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\QPakTool.cpp
 # End Source File
 # Begin Source File
@@ -985,6 +1001,26 @@ SOURCE=.\BlakHoleTool.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\HkiCrypt.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiCryptTables.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiDecode.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiPpmd.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\HkiTool.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\QPakTool.h
 # End Source File
 # Begin Source File
@@ -1458,6 +1494,10 @@ SOURCE=.\OpenArchive\OpenBlakHole.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenHki.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenQPak.cpp
 # End Source File
 # Begin Source File
@@ -1755,6 +1795,10 @@ SOURCE=.\OpenArchive\OpenQip.h
 # Begin Source File
 
 SOURCE=.\OpenArchive\OpenBlakHole.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenHki.h
 # End Source File
 # Begin Source File
 

@@ -98,6 +98,11 @@ OBJS = \
     $(OBJDIR)\BlakHoleDecode.obj \
     $(OBJDIR)\BlakHoleTool.obj \
     $(OBJDIR)\OpenArchive_OpenBlakHole.obj \
+    $(OBJDIR)\HkiCrypt.obj \
+    $(OBJDIR)\HkiDecode.obj \
+    $(OBJDIR)\HkiPpmd.obj \
+    $(OBJDIR)\HkiTool.obj \
+    $(OBJDIR)\OpenArchive_OpenHki.obj \
     $(OBJDIR)\QuantumCore.obj \
     $(OBJDIR)\QuantumDecode.obj \
     $(OBJDIR)\QuantumTool.obj \
@@ -525,6 +530,21 @@ $(OBJDIR)\BlakHoleTool.obj : BlakHoleTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenBlakHole.obj : OpenArchive\OpenBlakHole.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiCrypt.obj : HkiCrypt.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiDecode.obj : HkiDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiPpmd.obj : HkiPpmd.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiTool.obj : HkiTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenHki.obj : OpenArchive\OpenHki.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\QuantumCore.obj : QuantumCore.cpp

@@ -221,6 +221,10 @@ OBJS = \
     $(OBJDIR)\QipTool_cpp.obj \
     $(OBJDIR)\BlakHoleDecode_cpp.obj \
     $(OBJDIR)\BlakHoleTool_cpp.obj \
+    $(OBJDIR)\HkiCrypt_cpp.obj \
+    $(OBJDIR)\HkiDecode_cpp.obj \
+    $(OBJDIR)\HkiPpmd_cpp.obj \
+    $(OBJDIR)\HkiTool_cpp.obj \
     $(OBJDIR)\QPakTool_cpp.obj \
     $(OBJDIR)\QuantumCore_cpp.obj \
     $(OBJDIR)\QuantumDecode_cpp.obj \
@@ -266,6 +270,7 @@ OBJS = \
     $(OBJDIR)\OpenArchive_OpenIs3_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenQip_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenBlakHole_cpp.obj \
+    $(OBJDIR)\OpenArchive_OpenHki_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenQuantum_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenUha_cpp.obj \
     $(OBJDIR)\zlib_adler32_c.obj \
@@ -738,6 +743,18 @@ $(OBJDIR)\BlakHoleDecode_cpp.obj : BlakHoleDecode.cpp
 $(OBJDIR)\BlakHoleTool_cpp.obj : BlakHoleTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
+$(OBJDIR)\HkiCrypt_cpp.obj : HkiCrypt.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiDecode_cpp.obj : HkiDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiPpmd_cpp.obj : HkiPpmd.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HkiTool_cpp.obj : HkiTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
 $(OBJDIR)\QPakTool_cpp.obj : QPakTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
@@ -871,6 +888,9 @@ $(OBJDIR)\OpenArchive_OpenQip_cpp.obj : OpenArchive\OpenQip.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenBlakHole_cpp.obj : OpenArchive\OpenBlakHole.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenHki_cpp.obj : OpenArchive\OpenHki.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenQuantum_cpp.obj : OpenArchive\OpenQuantum.cpp

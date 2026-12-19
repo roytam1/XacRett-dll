@@ -210,6 +210,56 @@ int iz_aesblk_init(iz_aesblk *ctx,const unsigned char *key,unsigned keylen) {
     memcpy(ctx->dec+16*ctx->rounds,ctx->enc,16);
     return 1;
 }
+int iz_aesblk_init_hki256(iz_aesblk *ctx,const unsigned char *key) {
+    unsigned rk[60];
+    unsigned a[8],b[8];
+    unsigned i,r,j,g,v;
+    unsigned char rcon;
+    if(!ctx||!key) return 0;
+    memset(ctx,0,sizeof(*ctx));
+    ctx->rounds=14;
+    for(i=0;i<8;i++)
+        rk[i]=((unsigned)key[4*i]<<24)|((unsigned)key[4*i+1]<<16)|
+              ((unsigned)key[4*i+2]<<8)|(unsigned)key[4*i+3];
+    for(i=0;i<8;i++) a[i]=rk[i];
+    rcon=1;
+    for(g=0;g<7;g++) {
+        unsigned long w=(unsigned long)a[7];
+        b[0]=a[0]^(((unsigned)iz_sbox[(w>>16)&0xff]<<24)|
+                   ((unsigned)iz_sbox[(w>>8)&0xff]<<16)|
+                   ((unsigned)iz_sbox[w&0xff]<<8)|
+                   (unsigned)iz_sbox[(w>>24)&0xff])^((unsigned)rcon<<24);
+        rcon=mul2(rcon);
+        for(v=1;v<8;v++) b[v]=a[v]^b[v-1];
+        {
+            unsigned long x=(unsigned long)b[3];
+            b[4]^=((unsigned)iz_sbox[(x>>24)&0xff]<<24)|
+                  ((unsigned)iz_sbox[(x>>16)&0xff]<<16)|
+                  ((unsigned)iz_sbox[(x>>8)&0xff]<<8)|
+                  (unsigned)iz_sbox[x&0xff];
+        }
+        for(v=5;v<8;v++) b[v]^=b[v-1];
+        for(i=0;i<8;i++) a[i]=b[i];
+        for(i=0;i<8;i++) {
+            unsigned idx=8+8*g+i;
+            if(idx<60) rk[idx]=a[i];
+        }
+    }
+    for(i=0;i<60;i++) {
+        ctx->enc[4*i+0]=(unsigned char)(rk[i]>>24);
+        ctx->enc[4*i+1]=(unsigned char)(rk[i]>>16);
+        ctx->enc[4*i+2]=(unsigned char)(rk[i]>>8);
+        ctx->enc[4*i+3]=(unsigned char)rk[i];
+    }
+    r=ctx->rounds;
+    for(i=0;i<16;i++) ctx->dec[i]=ctx->enc[16*r+i];
+    for(r=1;r<ctx->rounds;r++)
+        for(j=0;j<4;j++)
+            inv_mix_word(ctx->enc+16*(ctx->rounds-r)+4*j,
+                         ctx->dec+16*r+4*j);
+    memcpy(ctx->dec+16*ctx->rounds,ctx->enc,16);
+    return 1;
+}
 void iz_aesblk_encrypt(const iz_aesblk *ctx,const unsigned char in[16],
                        unsigned char out[16]) {
     if(ctx) aes_encrypt_core(ctx->enc,ctx->rounds,in,out);

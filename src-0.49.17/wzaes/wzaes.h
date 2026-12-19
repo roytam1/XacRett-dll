@@ -36,6 +36,8 @@ typedef struct {
     unsigned rounds;
 } iz_aesblk;
 int  iz_aesblk_init(iz_aesblk *ctx, const unsigned char *key, unsigned keylen);
+/* FlexCompress/HKI Rijndael-256 key expansion (used by WinHKI .hki). */
+int  iz_aesblk_init_hki256(iz_aesblk *ctx, const unsigned char *key);
 void iz_aesblk_encrypt(const iz_aesblk *ctx, const unsigned char in[16],
                        unsigned char out[16]);
 void iz_aesblk_decrypt(const iz_aesblk *ctx, const unsigned char in[16],
