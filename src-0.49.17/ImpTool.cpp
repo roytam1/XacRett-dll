@@ -1,6 +1,8 @@
 
 #include "stdafx.h"
 #include "ImpTool.h"
+#include <stdlib.h>
+#include <string.h>
 
 // IMP_DIR_ENTRY flags
 #define DFLAG_DIR     1
@@ -53,12 +55,203 @@
 #define USEDBITS(n) {bitpos-=n;bitbuf>>=n;}
 
 
+#include <stdlib.h>
+#include <string.h>
+
+#define IMP_MAX_IMAGE 0x40000000UL
+#define IMP_SIG_VAL   0x0A504D49UL
+
+extern "C" {
+struct ImpBfCtx { unsigned int P[18]; unsigned int S[4][256]; };
+void Blowfish_Init(ImpBfCtx* Ctx, unsigned char* Key, int KeyLen);
+void Blowfish_Decrypt(ImpBfCtx* Ctx, unsigned int* xl, unsigned int* xr);
+}
+
+static unsigned short imp_rd16(const unsigned char* p)
+{
+	return (unsigned short)(p[0] | ((unsigned short)p[1] << 8));
+}
+static unsigned long imp_rd32(const unsigned char* p)
+{
+	return (unsigned long)p[0] | ((unsigned long)p[1] << 8)
+	     | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+static void imp_wr16(unsigned char* p, unsigned short v)
+{
+	p[0] = (unsigned char)(v & 0xff);
+	p[1] = (unsigned char)((v >> 8) & 0xff);
+}
+static void imp_wr32(unsigned char* p, unsigned long v)
+{
+	p[0] = (unsigned char)(v & 0xff);
+	p[1] = (unsigned char)((v >> 8) & 0xff);
+	p[2] = (unsigned char)((v >> 16) & 0xff);
+	p[3] = (unsigned char)((v >> 24) & 0xff);
+}
+static unsigned long imp_be32(const unsigned char* p)
+{
+	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16)
+	     | ((unsigned long)p[2] << 8) | (unsigned long)p[3];
+}
+static void imp_wrbe32(unsigned char* p, unsigned long v)
+{
+	p[0] = (unsigned char)((v >> 24) & 0xff);
+	p[1] = (unsigned char)((v >> 16) & 0xff);
+	p[2] = (unsigned char)((v >> 8) & 0xff);
+	p[3] = (unsigned char)(v & 0xff);
+}
+
+static bool imp_read_file(const char* path, FILE* use_file,
+                          unsigned char** outp, unsigned long* outlen)
+{
+	FILE* f = use_file;
+	bool own = false;
+	long sz;
+	unsigned long need, done;
+	unsigned char* buf;
+	if( !outp || !outlen ) return false;
+	*outp = NULL; *outlen = 0;
+	if( !f )
+	{
+		if( !path ) return false;
+		f = ::fopen(path, "rb");
+		if( !f ) return false;
+		own = true;
+	}
+	if( fseek(f, 0, SEEK_END) != 0 ) { if( own ) fclose(f); return false; }
+	sz = ftell(f);
+	if( sz < 0 || (unsigned long)sz > IMP_MAX_IMAGE )
+	{
+		if( own ) fclose(f);
+		return false;
+	}
+	if( fseek(f, 0, SEEK_SET) != 0 ) { if( own ) fclose(f); return false; }
+	need = (unsigned long)sz;
+	buf = (unsigned char*)malloc(need ? (size_t)need : 1);
+	if( !buf ) { if( own ) fclose(f); return false; }
+	done = 0;
+	while( done < need )
+	{
+		size_t want = (size_t)(need - done);
+		size_t got = fread(buf + done, 1, want, f);
+		if( got == 0 ) { free(buf); if( own ) fclose(f); return false; }
+		done += (unsigned long)got;
+	}
+	if( own ) fclose(f);
+	*outp = buf; *outlen = need;
+	return true;
+}
+
+static bool imp_append(unsigned char** buf, unsigned long* len,
+                       unsigned long* cap, const unsigned char* src,
+                       unsigned long n)
+{
+	unsigned long need, nc;
+	unsigned char* p;
+	if( n == 0 ) return true;
+	if( *len > IMP_MAX_IMAGE - n ) return false;
+	need = *len + n;
+	if( need > *cap )
+	{
+		nc = *cap ? *cap : 65536UL;
+		while( nc < need )
+		{
+			if( nc > IMP_MAX_IMAGE / 2 ) { nc = IMP_MAX_IMAGE; break; }
+			nc *= 2;
+		}
+		if( nc < need ) return false;
+		p = (unsigned char*)realloc(*buf, (size_t)nc);
+		if( !p ) return false;
+		*buf = p; *cap = nc;
+	}
+	memcpy(*buf + *len, src, (size_t)n);
+	*len = need;
+	return true;
+}
+
+static bool imp_volume_path(const char* path, unsigned long volnum,
+                            char* out, unsigned long outsz)
+{
+	unsigned long len, base, cut, i;
+	int sl;
+	char suf[8];
+	if( !path || !out || outsz == 0 || volnum > 999UL ) return false;
+	len = (unsigned long)strlen(path);
+	base = 0;
+	for( i = 0; i < len; i++ )
+		if( path[i] == '\\' || path[i] == '/' ) base = i + 1;
+	cut = len;
+	for( i = len; i > base; i-- )
+		if( path[i - 1] == '.' ) { cut = i - 1; break; }
+	sl = 0;
+	if( volnum <= 99UL )
+	{
+		suf[sl++] = '.'; suf[sl++] = 'i';
+		suf[sl++] = (char)('0' + (int)((volnum / 10) % 10));
+		suf[sl++] = (char)('0' + (int)(volnum % 10));
+	}
+	else
+	{
+		suf[sl++] = '.';
+		suf[sl++] = (char)('0' + (int)((volnum / 100) % 10));
+		suf[sl++] = (char)('0' + (int)((volnum / 10) % 10));
+		suf[sl++] = (char)('0' + (int)(volnum % 10));
+	}
+	if( cut + (unsigned long)sl >= outsz ) return false;
+	memcpy(out, path, (size_t)cut);
+	memcpy(out + cut, suf, (size_t)sl);
+	out[cut + (unsigned long)sl] = 0;
+	return true;
+}
+
+static void imp_bf_decrypt(ImpBfCtx* bf, unsigned char* data,
+                           unsigned long len, int mode)
+{
+	unsigned long off;
+	int ecb = mode & 1;
+	int le = (mode >> 1) & 1;
+	unsigned char prev[8] = { 0,0,0,0,0,0,0,0 };
+	for( off = 0; off + 8 <= len; off += 8 )
+	{
+		unsigned char ct[8];
+		unsigned int l, r;
+		int k;
+		memcpy(ct, data + off, 8);
+		if( le )
+		{
+			l = (unsigned int)imp_rd32(data + off);
+			r = (unsigned int)imp_rd32(data + off + 4);
+		}
+		else
+		{
+			l = (unsigned int)imp_be32(data + off);
+			r = (unsigned int)imp_be32(data + off + 4);
+		}
+		Blowfish_Decrypt(bf, &l, &r);
+		if( le )
+		{
+			imp_wr32(data + off, (unsigned long)l);
+			imp_wr32(data + off + 4, (unsigned long)r);
+		}
+		else
+		{
+			imp_wrbe32(data + off, (unsigned long)l);
+			imp_wrbe32(data + off + 4, (unsigned long)r);
+		}
+		if( !ecb )
+			for( k = 0; k < 8; k++ ) data[off + k] ^= prev[k];
+		memcpy(prev, ct, 8);
+	}
+}
+
 //////////////////////////////////////////////////////////////
 
 bool CImpTool::Check( const char* fname, unsigned long fsize )
 {
 	const unsigned char* hdr = CTool::common_buf;
 	unsigned long siz = (fsize>XACR_BUFSIZE ? XACR_BUFSIZE : fsize);
+	unsigned long off;
+	(void)fname;
 //--------------------------------------------------------------------//
 
 	// 小さすぎ
@@ -66,74 +259,84 @@ bool CImpTool::Check( const char* fname, unsigned long fsize )
 		return false;
 
 	// IMPならCRCチェック
-	if( hdr[0]=='I' && hdr[1]=='M' && hdr[2]=='P' && hdr[3]=='\n' )
-		return HeaderCheck( hdr );
-
 	// EXEならヘッダ探し
-	if( hdr[0]=='M' && hdr[1]=='Z' )
-	{
-		const unsigned char* src = hdr+2;
-		const unsigned char* end
-			= hdr+(siz>32768 ? 32768 : siz)-IMP_HEADER_SIZE+1;
-		do
-		{
-			while(src!=end)
-				if( *(src++)=='I' )
-					break;
-			if( src==end )return false;
-			if( src[0]=='M' && src[1]=='P' && src[2]=='\n' )
-				if( HeaderCheck(src-1) )
-					return true;
-			src++;
-		}while( src<end );
-		return false;
-	}
-
-	return false;
+	return findHeader( hdr, siz, &off );
 }
 
 bool CImpTool::Extract( const char* fname,const char* ddir )
 {
-	imp = fopen(fname,"rb");
-	if( imp==NULL )return false;
-
-	if( !ReadImpHead() )
-		{fclose(imp);return false;}
-	if(ih.flags&HFLAG_MULTIVOL)
-		{fclose(imp);return false;}
-	if(ih.flags&HFLAG_BLOWFISH)
-		{fclose(imp);return false;}
-
-	g_blockbuffer=0;g_prevfpos=0xffffffff;
-	dirbufsrc = dirbufend = dirbuf;
-
+	FILE* in;
 	char outname[MAX_PATH], *name;
 	IMP_DIR_ENTRY dirent;
-	for( unsigned long ent=0; ent!=ih.direntries; ent++ )
+	unsigned long ent;
+	bool ret = true;
+	(void)ddir;
+
+	in = fopen(fname,"rb");
+	if( in==NULL )return false;
+	if( !ReadImpHead(in,fname) )
+		{fclose(in);imp=NULL;return false;}
+	fclose(in);imp=NULL;
+
+	if( IsEncrypted() && !IsDecrypted() )
+	{
+		bool ok = false;
+		char* arg = GetPasswordArg();
+		int tries;
+		for( tries=0; tries<3 && !ok; tries++ )
+		{
+			char* pw = GetPassword();
+			if( !pw || !*pw ) break;
+			if( DecryptImage(pw) ) { ok = true; break; }
+			if( arg ) break;
+		}
+		if( !ok ) { CloseImp(); return false; }
+	}
+
+	g_blockbuffer=0;g_prevfpos=0xffffffffUL;
+	dirbufsrc = dirbufend = dirbuf;
+	imagepos = 0;
+
+	for( ent=0; ent!=ih.direntries; ent++ )
 	{
 		if( !get_dir_entry(&dirent,outname) )
-			return false;
+			{ ret=false; break; }
 
+		if( m_Endflg ) { CloseImp(); return true; }
 		if (m_Endflg) return true;//追加 By Bonty
 		if (!CheckStr(outname))//追加 By Bonty
 			continue;
 
 		name = kiutil::pathMake( outname );
-		if( dirent.flags&DFLAG_DIR )continue;
+		if( !name || !*name ) continue;
+		if( dirent.flags&DFLAG_DIR )
+		{
+			if( !kiutil::m_nodir ) CreateDirectory( name, NULL );
+			continue;
+		}
 		out = fopen( name,"wb" );
 		if( !out ) continue;
 
-		decomp( out, dirent.fpos,
-			dirent.unitpos, dirent.esize, dirent.flags );
-		fclose( out );
+		{
+			int rc = decomp( out, dirent.fpos,
+				dirent.unitpos, dirent.esize, dirent.flags );
+			fclose( out );
+			out = NULL;
+			if( rc!=0 || g_crc!=dirent.crc )
+			{
+				DeleteFile( name );
+				ret = false;
+				break;
+			}
+		}
 
 		kiutil::timeSet( name,(WORD)(dirent.mdate),(WORD)dirent.mtime );
-		SetFileAttributes( name,dirent.attrib );
+		SetFileAttributes( name,(DWORD)dirent.attrib );
 	}
 
-	return true;
+	CloseImp();
+	return ret;
 }
-
 
 /********************************/
 static const int g_ncodes[3]={NDCODES,ND2CODES,ND3CODES},
@@ -143,56 +346,303 @@ static const unsigned long g_overlaps[3][8]=
     {32768,65536,73728,98304,122880,147456,172032,196608}, /*normal*/
     {32768,131072,196608,262144,327680,393216,458752,524288}}; /*best*/
 
-bool CImpTool::ReadImpHead()
+bool CImpTool::ReadImpHead( FILE* input, const char* path )
 {
-	unsigned char ihbuf[IMP_HEADER_SIZE];
-	g_exesize=0;
+	unsigned char* raw = NULL;
+	unsigned long rawlen = 0;
+	unsigned long off = 0;
+	CloseImp();
+	if( !input ) return false;
 
 	// ヘッダ分読む
-	if( IMP_HEADER_SIZE!=fread(ihbuf,1,IMP_HEADER_SIZE,imp) )
+	if( !imp_read_file(NULL, input, &raw, &rawlen) )
 		return false;
+	image = raw; imagesize = rawlen; imagepos = 0;
 
 	// IMPならCRCチェック
-	if( ihbuf[0]=='I' && ihbuf[1]=='M' && ihbuf[2]=='P' && ihbuf[3]=='\n' )
-	{if( !HeaderCheck(ihbuf) )return false;}
 	// EXEならヘッダ探し
-	else if( ihbuf[0]=='M' && ihbuf[1]=='Z' )
+	if( !findHeader(image, imagesize, &off) )
+		{ CloseImp(); return false; }
+	m_header_off = off; g_exesize = off;
+	if( !parseHeader() )
+		{ CloseImp(); return false; }
+	if( ih.flags & HFLAG_MULTIVOL )
 	{
-		unsigned char *buffer=new unsigned char[32768],*src,*end;
-		int nread = fread(buffer,1,32768,imp);
-		if( nread<IMP_HEADER_SIZE )return false;
-		src=buffer;
-		end=buffer+nread-IMP_HEADER_SIZE+1;
-		do
-		{
-			while(src!=end)
-				if( *(src++)=='I' )
-					break;
-			if( src==end )return false;
-			if( src[0]=='M' && src[1]=='P' && src[2]=='\n' )
-				if( HeaderCheck(src-1) )
-				{
-					g_exesize = src-1-buffer+IMP_HEADER_SIZE;
-					memcpy(ihbuf,src-1,IMP_HEADER_SIZE);
-					break;
-				}
-			src++;
-		}while( src<end );
-		if( src>=end )return false;
-		delete [] buffer;
+		if( !(ih.flags & HFLAG_LASTVOL) )
+			{ CloseImp(); return false; }
+		if( !joinVolumes(path, off) )
+			{ CloseImp(); return false; }
+		if( !parseHeader() )
+			{ CloseImp(); return false; }
+		m_header_off = 0; g_exesize = 0; off = 0;
 	}
+
 	// でなけりゃ失敗
-	else
-		return false;
-
 	// 読む
-	ih.diroffset = ihbuf[ 4] + (ihbuf[ 5]<<8) + (ihbuf[ 6]<<16) + (ihbuf[ 7]<<24);
-	ih.direntries= ihbuf[ 8] + (ihbuf[ 9]<<8) + (ihbuf[10]<<16) + (ihbuf[11]<<24);
-	ih.cmoffset  = ihbuf[16] + (ihbuf[17]<<8) + (ihbuf[18]<<16) + (ihbuf[19]<<24);
-	ih.flags     = ihbuf[38] + (ihbuf[39]<<8);
-	ih.crc       = ihbuf[40] + (ihbuf[41]<<8);
+	if( ih.flags & HFLAG_BLOWFISH )
+	{
+		m_encrypted = true; m_decrypted = false;
+		if( !prepareEncrypted() )
+			{ CloseImp(); return false; }
+		dirfpos = 0;
+	}
+	else
+	{
+		m_encrypted = false; m_decrypted = true;
+		dirfpos = ih.diroffset + g_exesize;
+	}
+	imagepos = 0;
+	return true;
+}
 
-	dirfpos=ih.diroffset+g_exesize;
+void CImpTool::CloseImp()
+{
+	if( image ) { free(image); image = NULL; }
+	imagesize = 0; imagepos = 0; m_header_off = 0; g_exesize = 0;
+	if( encbackup ) { free(encbackup); encbackup = NULL; }
+	encstart = 0; enclen = 0;
+	if( g_blockbuffer ) { delete [] g_blockbuffer; g_blockbuffer = NULL; }
+	g_exmemory = 0; g_prevfpos = 0xffffffffUL; g_mmptr = 0;
+	g_blockstart = 0; g_blocksize = 0; g_unitoffset = 0;
+	g_exlast = 0; g_exprev = 0; g_exerror = 0; g_e8extra = 0;
+	m_encrypted = false; m_decrypted = false; m_dataonly = false;
+	dirbufsrc = dirbufend = dirbuf; dirfpos = 0;
+}
+
+bool CImpTool::findHeader(const unsigned char* data, unsigned long size, unsigned long* off)
+{
+	unsigned long lim, i;
+	if( !data || !off || size < IMP_HEADER_SIZE ) return false;
+	lim = (size < 32768UL) ? size : 32768UL;
+	for( i = 0; i + 4 <= lim; i++ )
+	{
+		if( data[i] == 'I' && data[i+1] == 'M' &&
+		    data[i+2] == 'P' && data[i+3] == '\n' )
+		{
+			if( i + IMP_HEADER_SIZE <= size && HeaderCheck(data + i) )
+			{
+				*off = i;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool CImpTool::parseHeader()
+{
+	unsigned long ho = m_header_off;
+	const unsigned char* p;
+	if( !image || ho > imagesize || imagesize - ho < IMP_HEADER_SIZE )
+		return false;
+	p = image + ho;
+	ih.sig = imp_rd32(p);
+	if( ih.sig != IMP_SIG_VAL ) return false;
+	ih.diroffset = imp_rd32(p + 4);
+	ih.direntries = imp_rd32(p + 8);
+	ih.ecoffset = imp_rd32(p + 12);
+	ih.cmoffset = imp_rd32(p + 16);
+	ih.length = imp_rd32(p + 20);
+	ih.csize = imp_rd32(p + 24);
+	ih.mvsig = imp_rd16(p + 28);
+	ih.disk = imp_rd16(p + 30);
+	ih.dirdisk = imp_rd16(p + 32);
+	ih.cmdisk = imp_rd16(p + 34);
+	ih.ecdisk = imp_rd16(p + 36);
+	ih.flags = imp_rd16(p + 38);
+	ih.crc = imp_rd16(p + 40);
+	return true;
+}
+
+void CImpTool::HeaderSetCrc(unsigned char* p)
+{
+	unsigned short c;
+	imp_wr16(p + 40, 0);
+	c = (unsigned short)((~calc_crc(p, IMP_HEADER_SIZE, 0xffffffffUL)) & 0xffffUL);
+	imp_wr16(p + 40, c);
+}
+
+bool CImpTool::joinVolumes(const char* path, unsigned long header_off)
+{
+	unsigned long hdiroff, hcmoff, hecoff, prev_sum;
+	unsigned long lastdisk, d;
+	unsigned long vlen = 0, vcap = 0;
+	unsigned char* virt = NULL;
+	unsigned long ho = header_off;
+	unsigned short flags;
+	if( !image || ho > imagesize || imagesize - ho < IMP_HEADER_SIZE )
+		return false;
+	hdiroff = imp_rd32(image + ho + 4);
+	hcmoff = imp_rd32(image + ho + 16);
+	hecoff = imp_rd32(image + ho + 12);
+	flags = imp_rd16(image + ho + 38);
+	lastdisk = imp_rd16(image + ho + 30);
+	if( hdiroff < IMP_HEADER_SIZE || ho + hdiroff > imagesize || lastdisk > 999UL )
+		return false;
+	if( !imp_append(&virt, &vlen, &vcap, image + ho, IMP_HEADER_SIZE) )
+		return false;
+	prev_sum = 0;
+	for( d = 0; d < lastdisk; d++ )
+	{
+		char vp[MAX_PATH];
+		unsigned char* vb = NULL;
+		unsigned long vblen = 0;
+		if( !imp_volume_path(path, d + 1, vp, sizeof(vp)) )
+			{ free(virt); return false; }
+		if( !imp_read_file(vp, NULL, &vb, &vblen) )
+			{ free(virt); return false; }
+		if( vblen < IMP_HEADER_SIZE || imp_rd32(vb) != IMP_SIG_VAL ||
+		    !HeaderCheck(vb) )
+		{
+			free(vb); free(virt); return false;
+		}
+		if( !imp_append(&virt, &vlen, &vcap, vb + IMP_HEADER_SIZE,
+		                vblen - IMP_HEADER_SIZE) )
+		{
+			free(vb); free(virt); return false;
+		}
+		prev_sum += vblen - IMP_HEADER_SIZE;
+		free(vb);
+	}
+	if( !imp_append(&virt, &vlen, &vcap, image + ho + IMP_HEADER_SIZE,
+	                hdiroff - IMP_HEADER_SIZE) ||
+	    !imp_append(&virt, &vlen, &vcap, image + ho + hdiroff,
+	                imagesize - ho - hdiroff) )
+	{
+		free(virt); return false;
+	}
+	imp_wr32(virt + 4, hdiroff + prev_sum);
+	if( hcmoff ) imp_wr32(virt + 16, hcmoff + prev_sum);
+	if( hecoff ) imp_wr32(virt + 12, hecoff + prev_sum);
+	imp_wr32(virt + 20, vlen);
+	imp_wr16(virt + 38, (unsigned short)(flags & ~(HFLAG_MULTIVOL | HFLAG_LASTVOL)));
+	HeaderSetCrc(virt);
+	free(image);
+	image = virt; imagesize = vlen; m_header_off = 0; g_exesize = 0;
+	return true;
+}
+
+bool CImpTool::prepareEncrypted()
+{
+	unsigned long ho = m_header_off;
+	unsigned long base_sz, tail_start, tail_len, rawdir, rawentries;
+	unsigned long crypt_len;
+	unsigned long flags;
+	if( !image || ho > imagesize || imagesize - ho < IMP_HEADER_SIZE )
+		return false;
+	base_sz = imagesize - ho;
+	tail_start = ho + IMP_HEADER_SIZE;
+	tail_len = imagesize - tail_start;
+	rawdir = imp_rd32(image + ho + 4);
+	rawentries = imp_rd32(image + ho + 8);
+	flags = imp_rd16(image + ho + 38);
+	(void)flags;
+	m_dataonly = false;
+	encstart = tail_start;
+	crypt_len = tail_len;
+	if( rawentries > 0 && rawdir >= IMP_HEADER_SIZE &&
+	    rawdir <= base_sz && base_sz - rawdir >= 6 &&
+	    memcmp(image + ho + rawdir, "IMPDE\0", 6) == 0 )
+	{
+		m_dataonly = true;
+		crypt_len = rawdir - IMP_HEADER_SIZE;
+		if( crypt_len > tail_len ) crypt_len = tail_len;
+	}
+	if( !m_dataonly && (tail_len & 7UL) )
+		return false;
+	enclen = crypt_len;
+	encbackup = NULL;
+	if( enclen )
+	{
+		encbackup = (unsigned char*)malloc((size_t)enclen);
+		if( !encbackup ) return false;
+		memcpy(encbackup, image + encstart, (size_t)enclen);
+	}
+	return true;
+}
+
+bool CImpTool::encryptedLooksValid()
+{
+	unsigned long ho = m_header_off;
+	const unsigned char* hdr;
+	unsigned long base_sz, diroff, dirs, cmoff, len;
+	if( !image || ho > imagesize || imagesize - ho < IMP_HEADER_SIZE )
+		return false;
+	hdr = image + ho;
+	base_sz = imagesize - ho;
+	diroff = imp_rd32(hdr + 4);
+	dirs = imp_rd32(hdr + 8);
+	cmoff = imp_rd32(hdr + 16);
+	len = imp_rd32(hdr + 20);
+	if( len < IMP_HEADER_SIZE || len > base_sz ) return false;
+	if( m_dataonly )
+	{
+		unsigned long dcsize = imp_rd32(hdr + 24);
+		if( dcsize == 0 ) return true;
+		if( base_sz >= IMP_HEADER_SIZE + 6 &&
+		    memcmp(image + ho + IMP_HEADER_SIZE, "IMPLH\0", 6) == 0 )
+			return true;
+		return false;
+	}
+	if( dirs )
+	{
+		if( diroff > base_sz || base_sz - diroff < 6 ) return false;
+		if( memcmp(image + ho + diroff, "IMPDE\0", 6) != 0 ) return false;
+	}
+	else if( cmoff )
+	{
+		unsigned short clen, ccrc;
+		unsigned long crc;
+		if( cmoff > base_sz || base_sz - cmoff < 4 ) return false;
+		clen = imp_rd16(image + ho + cmoff);
+		ccrc = imp_rd16(image + ho + cmoff + 2);
+		if( clen > 4095 ) return false;
+		if( base_sz - cmoff - 4 < clen ) return false;
+		crc = (~calc_crc(image + ho + cmoff + 4, clen, 0xffffffffUL)) & 0xffffUL;
+		if( (unsigned short)crc != ccrc ) return false;
+	}
+	return true;
+}
+
+bool CImpTool::DecryptImage( const char* password )
+{
+	unsigned long klen, ho, hlen;
+	ImpBfCtx* bf;
+	int mode;
+	bool ok = false;
+	if( !m_encrypted ) return true;
+	if( m_decrypted ) return true;
+	if( !password || !*password ) return false;
+	klen = (unsigned long)strlen(password);
+	if( klen == 0 || klen > 56UL ) return false;
+	bf = (ImpBfCtx*)malloc(sizeof(ImpBfCtx));
+	if( !bf ) return false;
+	Blowfish_Init(bf, (unsigned char*)password, (int)klen);
+	for( mode = 0; mode < 4 && !ok; mode++ )
+	{
+		if( enclen ) memcpy(image + encstart, encbackup, (size_t)enclen);
+		imp_bf_decrypt(bf, image + encstart, enclen, mode);
+		if( encryptedLooksValid() ) ok = true;
+	}
+	if( !ok )
+	{
+		if( enclen ) memcpy(image + encstart, encbackup, (size_t)enclen);
+		free(bf);
+		return false;
+	}
+	free(bf);
+	ho = m_header_off;
+	hlen = imp_rd32(image + ho + 20);
+	if( hlen >= IMP_HEADER_SIZE && ho + hlen <= imagesize )
+		imagesize = ho + hlen;
+	imp_wr16(image + ho + 38,
+		(unsigned short)(imp_rd16(image + ho + 38) & ~HFLAG_BLOWFISH));
+	HeaderSetCrc(image + ho);
+	if( !parseHeader() ) return false;
+	m_decrypted = true;
+	if( encbackup ) { free(encbackup); encbackup = NULL; }
+	encstart = 0; enclen = 0;
+	dirfpos = ih.diroffset + g_exesize;
 	return true;
 }
 
@@ -207,78 +657,114 @@ bool CImpTool::HeaderCheck(const unsigned char* p)
 	return ((~crc)&0xffff) == (unsigned)(p[40]|(p[41]<<8));
 }
 
+bool CImpTool::dir_read(unsigned char* dst, unsigned long n)
+{
+	while( n )
+	{
+		unsigned long avail, take;
+		if( dirbufsrc >= dirbufend )
+		{
+			if( !extract_dir() ) return false;
+			if( dirbufsrc >= dirbufend ) return false;
+		}
+		avail = (unsigned long)(dirbufend - dirbufsrc);
+		take = (avail < n) ? avail : n;
+		memcpy(dst, dirbufsrc, (size_t)take);
+		dirbufsrc += take;
+		dst += take;
+		n -= take;
+	}
+	return true;
+}
+
 bool CImpTool::get_dir_entry( IMP_DIR_ENTRY *pdirent,char *name )
 {
-	if( dirbufsrc >= dirbufend )
-		if( !extract_dir() )
-			return false;
-	if( dirbufend-dirbufsrc<IMP_DIR_ENTRY_SIZE )
+	unsigned char eh[IMP_DIR_ENTRY_SIZE];
+	unsigned char hc[IMP_DIR_ENTRY_SIZE];
+	unsigned char tmp[256];
+	unsigned long crc, rest;
+	if( !dir_read(eh, IMP_DIR_ENTRY_SIZE) )
 		return false;
-
-	pdirent->ver	= dirbufsrc[0] + (dirbufsrc[1]<<8);
-	pdirent->fpos	= dirbufsrc[4] + (dirbufsrc[5]<<8) + (dirbufsrc[6]<<16) + (dirbufsrc[7]<<24);
-	pdirent->commlen= dirbufsrc[10];
-	pdirent->flags	= dirbufsrc[11];
-	pdirent->unitpos= dirbufsrc[12] + (dirbufsrc[13]<<8) + (dirbufsrc[14]<<16) + (dirbufsrc[15]<<24);
-	pdirent->esize	= dirbufsrc[16] + (dirbufsrc[17]<<8) + (dirbufsrc[18]<<16) + (dirbufsrc[19]<<24);
-	pdirent->crc	= dirbufsrc[20] + (dirbufsrc[21]<<8) + (dirbufsrc[22]<<16) + (dirbufsrc[23]<<24);
-	pdirent->extra	= dirbufsrc[24] + (dirbufsrc[25]<<8);
-	pdirent->namelen= dirbufsrc[26] + (dirbufsrc[27]<<8);
-	pdirent->mtime	= dirbufsrc[32] + (dirbufsrc[33]<<8);
-	pdirent->mdate	= dirbufsrc[34] + (dirbufsrc[35]<<8);
-	pdirent->entcrc	= dirbufsrc[36] + (dirbufsrc[37]<<8);
-
-	if( (pdirent->ver&0xfff)>0x10A/*MAX_VERSION*/ )
+	pdirent->ver = imp_rd16(eh);
+	pdirent->disk = imp_rd16(eh + 2);
+	pdirent->fpos = imp_rd32(eh + 4);
+	pdirent->attrib = imp_rd16(eh + 8);
+	pdirent->commlen = eh[10];
+	pdirent->flags = eh[11];
+	pdirent->unitpos = imp_rd32(eh + 12);
+	pdirent->esize = imp_rd32(eh + 16);
+	pdirent->crc = imp_rd32(eh + 20);
+	pdirent->extra = imp_rd16(eh + 24);
+	pdirent->namelen = imp_rd16(eh + 26);
+	pdirent->ctime = imp_rd16(eh + 28);
+	pdirent->cdate = imp_rd16(eh + 30);
+	pdirent->mtime = imp_rd16(eh + 32);
+	pdirent->mdate = imp_rd16(eh + 34);
+	pdirent->entcrc = imp_rd16(eh + 36);
+	if( (pdirent->ver & 0xfff) > 0x10A )
 		return false;
-	int i=IMP_DIR_ENTRY_SIZE+pdirent->namelen+pdirent->commlen+pdirent->extra;
-	if( dirbufend-dirbufsrc<i )
+	if( pdirent->namelen == 0 || pdirent->namelen >= MAX_PATH )
 		return false;
-	dirbufsrc[36]=0;
-	dirbufsrc[37]=0;
-	if( (~calc_crc(dirbufsrc,i,0xffffffff)&0xffff)!=pdirent->entcrc )
+	memcpy(hc, eh, IMP_DIR_ENTRY_SIZE);
+	hc[36] = hc[37] = 0;
+	crc = calc_crc(hc, IMP_DIR_ENTRY_SIZE, 0xffffffffUL);
+	if( !dir_read((unsigned char*)name, (unsigned long)pdirent->namelen) )
 		return false;
-	memcpy( name,dirbufsrc+IMP_DIR_ENTRY_SIZE,pdirent->namelen );
-	name[ pdirent->namelen ]=0;
-	for(char*p=name;*p;p=CharNext(p))if(*p=='/')*p='\\';
-
-	dirbufsrc+=i;
+	name[pdirent->namelen] = 0;
+	crc = calc_crc((unsigned char*)name, (unsigned long)pdirent->namelen, crc);
+	rest = (unsigned long)pdirent->commlen + (unsigned long)pdirent->extra;
+	while( rest )
+	{
+		unsigned long take = (rest > sizeof(tmp)) ? (unsigned long)sizeof(tmp) : rest;
+		if( !dir_read(tmp, take) ) return false;
+		crc = calc_crc(tmp, take, crc);
+		rest -= take;
+	}
+	if( ((~crc) & 0xffffUL) != (unsigned long)pdirent->entcrc )
+		return false;
+	for( char* p = name; *p; p = CharNext(p) )
+		if( *p == '/' ) *p = '\\';
 	return true;
 }
 
 bool CImpTool::extract_dir()
 {
-	int i,method;
-	unsigned long csize,exsize;
-	unsigned char sig[6];
-	static const unsigned char dirsig[]={0x49,0x4D,0x50,0x44,0x45,0};
- 
-	unsigned long fpos=ftell(imp);
-	fseek( imp,dirfpos,SEEK_SET );
-
-	dirbufsrc=dirbuf;
-	dirbufend=dirbuf;
-	if( 6!=fread(sig,1,6,imp) )		return false;
-	if( 0!=memcmp(sig,&dirsig,6) )	return false;
-
+	int i, method;
+	unsigned long csize, exsize, fpos;
+	static const unsigned char dirsig[] = { 0x49,0x4D,0x50,0x44,0x45,0 };
+	fpos = imagepos;
+	if( !image || dirfpos > imagesize || imagesize - dirfpos < 12 )
+		return false;
+	if( memcmp(image + dirfpos, dirsig, 6) != 0 )
+		return false;
+	imagepos = dirfpos + 6;
+	dirbufsrc = dirbuf;
+	dirbufend = dirbuf;
 	init_getbits();
-	method=getbits(5)&15;
+	method = getbits(5) & 15;
 	USEDBITS(5);
-	if(method>METHOD_LZ77)return false;
-	exsize=getbits(20)&((1L<<20)-1);
+	if( method > METHOD_LZ77 ) { imagepos = fpos; return false; }
+	exsize = getbits(20) & ((1L << 20) - 1);
 	USEDBITS(20);
-	if(exsize>8192)return false;
-	csize=getbits(20)&((1L<<20)-1);
+	if( exsize > 8192 ) { imagepos = fpos; return false; }
+	csize = getbits(20) & ((1L << 20) - 1);
 	USEDBITS(20);
-	if(method==METHOD_LZ77)
+	if( csize < 6 || dirfpos + 6 + csize > imagesize )
+		{ imagepos = fpos; return false; }
+	if( method == METHOD_LZ77 )
 	{
 		USEDBITS(5);
-		i=expand_lz((unsigned char*)dirbuf,0,exsize,0);
+		i = expand_lz((unsigned char*)dirbuf, 0, exsize, 0);
 	}
-	else i=unstore((unsigned char*)dirbuf,exsize);
-	dirfpos+=6+csize;
-
-	fseek( imp,fpos,SEEK_SET );
-	dirbufend+=i;
+	else
+	{
+		i = unstore((unsigned char*)dirbuf, exsize);
+		if( (unsigned long)i != exsize ) i = -1;
+	}
+	dirfpos += 6 + csize;
+	imagepos = fpos;
+	if( i < 0 ) return false;
+	dirbufend = dirbuf + i;
 	return true;
 }
 
@@ -291,29 +777,48 @@ void CImpTool::init_getbits()
 
 unsigned long CImpTool::getbits(int nbits)
 {
-	int iseof=0;
-	if( nbits>bitpos )
-		while( bitpos<25 )
+	if( nbits > bitpos )
+		while( bitpos < 25 )
 		{
-			if(dcsrc>=dcend)
+			if( dcsrc >= dcend )
 			{
-				dcsrc=dcbuffer;
-				if(!iseof)
+				unsigned long remain = (imagepos < imagesize) ? (imagesize - imagepos) : 0;
+				unsigned long n = (remain > sizeof(dcbuffer)) ? (unsigned long)sizeof(dcbuffer) : remain;
+				dcsrc = dcbuffer;
+				if( n )
 				{
-					dcend=dcbuffer+fread(dcbuffer,1,sizeof(dcbuffer),imp);
-					iseof=feof(imp);
+					memcpy(dcbuffer, image + imagepos, (size_t)n);
+					imagepos += n;
+				}
+				dcend = dcbuffer + n;
+				if( dcsrc >= dcend )
+				{
+					dcbuffer[0] = 0;
+					dcsrc = dcbuffer;
+					dcend = dcbuffer + 1;
 				}
 			}
-			bitbuf+=(*dcsrc++)<<bitpos;
-			bitpos+=8;
+			bitbuf += ((unsigned long)(unsigned char)(*dcsrc++)) << bitpos;
+			bitpos += 8;
 		}
 	return bitbuf;
 }
 
 int CImpTool::unstore(unsigned char *output,int size)
 {
-	fseek(imp,dcsrc-dcend-(bitpos>>3),SEEK_CUR);
-	return fread(output,1,size,imp);
+	long back, base, pos;
+	unsigned long want;
+	if( size <= 0 ) return 0;
+	back = (long)(dcsrc - dcend) - (long)(bitpos >> 3);
+	base = (long)imagepos;
+	pos = base + back;
+	if( !image || pos < 0 || (unsigned long)pos > imagesize ) return 0;
+	want = (unsigned long)size;
+	if( want > imagesize - (unsigned long)pos )
+		want = imagesize - (unsigned long)pos;
+	if( want ) memcpy(output, image + (unsigned long)pos, (size_t)want);
+	imagepos = (unsigned long)pos + want;
+	return (int)want;
 }
 
 int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,unsigned long togo,unsigned char flags)
@@ -347,7 +852,8 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 		g_exerror=0;
 		g_mmptr=0;
 		g_prevfpos=fpos;
-		fseek(imp,fpos,SEEK_SET);
+		if(fpos>imagesize)return -3;
+		imagepos=fpos;
 		if(g_blockbuffer){delete [] g_blockbuffer;g_blockbuffer=NULL;}
 	}
 
@@ -382,6 +888,7 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 			{
 				g_crc=calc_crc(blocksrc,nread,g_crc);
 				written=fwrite(blocksrc,1,nread,outfile);
+				if(written!=nread)return -3;
 			}
 			else
 			{
@@ -396,10 +903,11 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 		if(togo)
 		{
 			g_exerror=1;
-			if(g_exlast)return 0;
+			if(g_exlast)return -3;
 			g_blockstart+=g_blocksize;
 			g_unitoffset+=g_blocksize;
-			fpos=ftell(imp);
+			fpos=imagepos;
+			if(fpos>imagesize)return -3;
 			init_getbits();
 			method=getbits(4)&15;
 			USEDBITS(4);
@@ -410,6 +918,7 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 			USEDBITS(20);
 			block_csize=getbits(20)&((1L<<20)-1);
 			USEDBITS(20);
+			if(block_csize<6 || fpos>imagesize || block_csize>imagesize-fpos)return -3;
 			if(!g_blockbuffer)
 			{
 				g_exmemory=g_blocksize+512;
@@ -434,10 +943,12 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 					if(g_blocksize+g_blockstart>g_exmemory)
 					{
 						unsigned long old_ex = g_exmemory;
-						g_exmemory=g_blocksize+g_blockstart+512;
-						unsigned char *t = new unsigned char[g_exmemory];
-						memcpy(t,g_blockbuffer,old_ex);
+						unsigned long new_ex = g_blocksize+g_blockstart+512;
+						unsigned char *t = new unsigned char[new_ex];
+						if(old_ex) memcpy(t,g_blockbuffer,old_ex);
+						delete [] g_blockbuffer;
 						g_blockbuffer=t;
+						g_exmemory=new_ex;
 					}
 				}
 				else USEDBITS(5);
@@ -447,13 +958,15 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 			}
 			else
 			{
-				if(g_blocksize>g_exmemory)
+				if(g_blocksize+g_blockstart>g_exmemory)
 				{
 					unsigned long old_ex = g_exmemory;
-					g_exmemory=g_blocksize+512;
-					unsigned char *t = new unsigned char[g_exmemory];
-					memcpy(t,g_blockbuffer,old_ex);
+					unsigned long new_ex = g_blocksize+g_blockstart+512;
+					unsigned char *t = new unsigned char[new_ex];
+					if(old_ex) memcpy(t,g_blockbuffer,old_ex);
+					delete [] g_blockbuffer;
 					g_blockbuffer=t;
+					g_exmemory=new_ex;
 				}
 				if(!g_exlast)
 				{
@@ -481,7 +994,7 @@ int CImpTool::decomp( FILE *outfile,unsigned long fpos,unsigned long unitpos,uns
 					if((unsigned long)i<g_blocksize){g_blocksize=(unsigned long)i;g_exlast=1;}
 				}
 			}
-			fseek(imp,fpos+block_csize,SEEK_SET);
+			imagepos=fpos+block_csize;
 			g_exerror=0;
 			g_exprev=1;
 		}

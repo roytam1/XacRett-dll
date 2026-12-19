@@ -79,14 +79,26 @@ public:
 
 	bool Check( const char* fname, unsigned long fsize );
 	bool Extract( const char* fname, const char* ddir );
+	~CImpTool() { CloseImp(); }
+	void CloseImp();
 
 public:
 	FILE* imp;
 	FILE* out;
 
 	IMP_HEADER ih;
-	bool ReadImpHead();
+	bool ReadImpHead( FILE* input, const char* path );
+	bool DecryptImage( const char* password );
+	bool IsEncrypted() const { return m_encrypted; }
+	bool IsDecrypted() const { return m_decrypted; }
 	bool HeaderCheck(const unsigned char* p);
+	void HeaderSetCrc(unsigned char* p);
+	bool findHeader(const unsigned char* data, unsigned long size, unsigned long* off);
+	bool parseHeader();
+	bool joinVolumes(const char* path, unsigned long header_off);
+	bool prepareEncrypted();
+	bool encryptedLooksValid();
+	bool dir_read(unsigned char* dst, unsigned long n);
 	bool get_dir_entry( IMP_DIR_ENTRY *pdirent,char *name );
 	bool extract_dir();
 
@@ -112,6 +124,12 @@ public:
 	unsigned char dcbuffer[256],*dcsrc,*dcend;
 	unsigned long bitbuf,dirfpos;
 	unsigned char dirbuf[8192],*dirbufsrc,*dirbufend;
+	unsigned char* image;
+	unsigned long imagesize,imagepos;
+	unsigned char* encbackup;
+	unsigned long encstart,enclen;
+	bool m_encrypted,m_decrypted,m_dataonly;
+	unsigned long m_header_off;
 
 	int g_mmptr;
 	unsigned long g_mmlist[1024],g_prevfpos,g_blockstart;

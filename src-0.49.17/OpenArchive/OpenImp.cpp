@@ -51,20 +51,24 @@
 
 bool COpenImp::FindFirst(INDIVIDUALINFO *lpSubInfo)
 {
-	imp.imp = fp;
-	if( imp.imp==NULL )return false;
+	imp.imp = NULL;
+	if( fp==NULL )return false;
 
-	if( !imp.ReadImpHead() )
-		{fclose(imp.imp);return false;}
-	if(imp.ih.flags&HFLAG_MULTIVOL)
-		{fclose(imp.imp);return false;}
-	if(imp.ih.flags&HFLAG_BLOWFISH)
-		{fclose(imp.imp);return false;}
-	
+	if( !imp.ReadImpHead(fp,szArcFileName) )
+		return false;
+	if( imp.IsEncrypted() && !imp.IsDecrypted() )
+	{
+		char* pw = CTool::GetPasswordArg();
+		if( !pw || !imp.DecryptImage(pw) )
+		{
+			imp.CloseImp();
+			return false;
+		}
+	}
 	imp.g_blockbuffer=0;imp.g_prevfpos=0xffffffff;
 	imp.dirbufsrc = imp.dirbufend = imp.dirbuf;
 	ent=0;
-	
+
 	return Find_Sub(lpSubInfo);
 }
 
@@ -78,12 +82,12 @@ bool COpenImp::Find_Sub(INDIVIDUALINFO *lpSubInfo)
 	char outname[MAX_PATH];
 	IMP_DIR_ENTRY dirent;
 
-	if(ent==imp.ih.direntries) return false;
+	if(ent==imp.ih.direntries) { imp.CloseImp(); return false; }
 	ent++;
 
 
 	if( !imp.get_dir_entry(&dirent,outname) )
-		return false;
+		{ imp.CloseImp(); return false; }
 	//name = kiutil::pathMake( outname );
 	if( dirent.flags&DFLAG_DIR )return Find_Sub(lpSubInfo);
 
@@ -98,26 +102,26 @@ bool COpenImp::Find_Sub(INDIVIDUALINFO *lpSubInfo)
 	lpSubInfo->wDate=dirent.mdate;
 	lpSubInfo->wTime=dirent.mtime;
 	{
-        lstrcpy(lpSubInfo->szAttribute,"-----");
+        lstrcpy(lpSubInfo->szAttribute,"----W");
         if (dirent.attrib & _A_ARCH)
         {
             lpSubInfo->szAttribute[0] = 'A';
         }
-        if (dirent.attrib & _A_HIDDEN)
-        {
-            lpSubInfo->szAttribute[1] = 'H';
-        }
         if (dirent.attrib & _A_RDONLY)
         {
-            lpSubInfo->szAttribute[2] = 'D';
+            lpSubInfo->szAttribute[4] = 'R';
         }
-        if (dirent.attrib & _A_SUBDIR)
+        if (dirent.attrib & _A_HIDDEN)
         {
-            lpSubInfo->szAttribute[3] = 'R';
+            lpSubInfo->szAttribute[2] = 'H';
         }
         if (dirent.attrib & _A_SYSTEM)
         {
-            lpSubInfo->szAttribute[4] = 'S';
+            lpSubInfo->szAttribute[3] = 'S';
+        }
+        if (dirent.attrib & _A_SUBDIR)
+        {
+            lpSubInfo->szAttribute[1] = 'D';
         }
     }
 	return true;

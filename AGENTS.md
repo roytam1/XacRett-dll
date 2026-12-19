@@ -4597,6 +4597,63 @@ system dependency: `ZipCrypto` and zlib are already in the tree.  (The
 reconstruction's `arccomp.exe`/`arcext.exe` and the original tools agree on
 the format; the original `ARCEXT.EXE` is the oracle.)
 
+## IMP update: multi-volume, Blowfish encryption, SFX scan, integrity (2026-12-19)
+
+The old IMP provider was the unimp 1.13 lineage: it only opened single-file archives
+and rejected `HFLAG_MULTIVOL` and `HFLAG_BLOWFISH` outright.  `ImpTool.cpp` now loads
+the archive (or the joined logical archive) into memory and all reads/bitstream refills
+come from that image, so the old block decoder is unchanged while the container layer is
+new.  `imp112/` in the workarea root is reference only (never vendored).
+
+- **SFX/prefix**: `Check`/`ReadImpHead` scan the first 32768 bytes for `IMP\n` with a valid
+  42-byte header CRC, not only offset 0 or `MZ`.  The prefix length is kept as `g_exesize`
+  (all logical offsets are relative to the header; the image includes the prefix).
+- **Multi-volume**: the last volume (`multi.imp`) carries the header/directory/tail and
+  `HFLAG_MULTIVOL|HFLAG_LASTVOL`; earlier volumes are `<base>.i01`..`.i99` then `.100`
+  (42-byte header + data chunk).  `joinVolumes()` reads them, concatenates
+  `last_header || earlier_data_chunks || last_data_before_dir || last_tail`, shifts
+  `diroffset`/`cmoffset`/`ecoffset` by the earlier-data sum, sets `length`, clears the
+  multi flags and recomputes the header CRC.  Opening an earlier volume fails cleanly
+  (start with the last disk, as the format requires); a missing volume fails cleanly.
+- **Blowfish**: flag bit 4; header stays plaintext, bytes after the header are one
+  Blowfish stream (key up to 56 bytes), tried as CBC/ECB big/little-endian (modes 0-3).
+  The shared block core is the existing `unsqx/crypt/bf/bf_crypt.c` (`Blowfish_Init` /
+  `Blowfish_Decrypt`) called through an `extern "C"` declaration and a layout-identical
+  `ImpBfCtx { P[18], S[4][256] }`; no new crypto code was added.  Legacy data-only
+  encryption (plaintext directory already at `diroffset` starting `IMPDE\0`, only bytes
+  42..`diroffset` encrypted) is detected and handled.  Key validation checks the header
+  length bounds plus the directory signature, or the archive-comment CRC when there is no
+  directory; after success the file is truncated to the logical length, the flag cleared
+  and the header CRC recomputed.
+- **Password plumbing**: extraction uses `GetPassword()` so `-p<pw>` works headless (with
+  `-p` a wrong password fails immediately instead of retrying the same key; interactive
+  prompts get up to three tries).  Listing uses `GetPasswordArg()` only and never prompts,
+  so an encrypted archive lists 0 members without `-p` (house GCA/YZ1 behaviour).  Wrong
+  password fails with no output file.
+- **Integrity/hardening**: every member CRC-32 is now verified and the output deleted on
+  mismatch or `decomp` error; the decompressor refuses blocks with `csize < 6` or outside
+  the image (previously a zero-size block could loop forever), checks `fwrite`, bounds
+  directory reading with `dir_read()` (entries may span IMPDE blocks), rejects names
+  `>= MAX_PATH`/empty, verifies the directory-entry CRC over the unmodified header, and
+  parses `attrib`/`disk`/creation times (previously `attrib` was left uninitialised).
+  The image is capped at 1 GiB; internal offsets remain 32-bit as in the format.
+- **Listing**: `COpenImp::FindFirst` opens/joins/decrypts (only with `-p`) and shares
+  `get_dir_entry` with extraction; attributes now use the house `----W` layout
+  (`A`/`H`/`S`/`R`/`D` positions).  Directory entries are created during extraction
+  (unless `-j`/`kiutil::m_nodir`).  The error-recovery tail (`ecoffset`) is simply
+  ignored on extraction; archive repair is not a provider job.
+
+Verified on VC6, VC4 and Win64: `fixtures/imp/` (method 0/1/2, encrypted, 3-volume) all
+list/extract byte-exact to the 18340-byte `LICENCE`; original `imp112/orig/imp.exe` agrees
+on plain/multi, `imp112/imp.exe t -y -ksecret` agrees on encrypted.  TEMP checks also cover
+method 3, solid multi-file units, multiple blocks/overlaps, 300 KB BWT, E8 on a PE exe,
+comments, error-recovery, non-MZ and MZ SFX prefixes, a 180-file directory spanning
+multiple IMPDE blocks (including full-path extraction), encrypted multi-volume and
+encrypted stored archives, all four Blowfish modes, legacy data-only CBC fixtures,
+wrong/absent passwords, truncation/payload-flips/zero-size block/missing volume/premature
+volume all failing loudly with no output or hang.  Also fixed the stale `attrib` parse
+and the CRC check that were absent from unimp.
+
 ## Reproducing the compressed tables
 
 Both table-compression steps are reproducible entirely from the tree:
