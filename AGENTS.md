@@ -4708,6 +4708,64 @@ against `winhki/hki.exe` (the four malformed samples fail in both), synthetic
 plain method 0/8 branches, non-`-j` path extraction, 8.3 fallback, and
 26 malformed/truncated negative mutations.
 
+## HA / LGHA (.ha archives) -- DONE
+
+`ARCHIVETYPE_HA` 93 (`CHaTool` / `COpenHa`, engine `HaDecode.cpp`).  Format
+from the `lgha/` RE project in the workarea root (LGHA v1.1g, HA v0.999c
+lineage); only the DOS machine-header form LGHA writes is accepted
+(`mdilen=2`, `mdtype=1`, attribute byte).
+
+- **Container**: `HA` + U16 count; sequential 17-byte entry headers
+  (`rawtype = 0x20` CPY, `0x21` ASC, `0x22` HSC, `0x2e` DIR, `0x2f`
+  reserved), little-endian `clen/olen/crc/ha_time`, NUL-terminated path and
+  name strings, then `mdilen=2` + `mdtype=1` + attribute. Path bytes use
+  `0xFF` for `\`; lowercase letters are uppercased as LGHA does. Header
+  length is `22 + pathlen + namelen`; entries must tile the file exactly.
+  Directories carry zero lengths/CRC and are created; empty files are CPY
+  with `clen=olen=crc=0`. Special (`0x2f`) entries are refused up front.
+- **Timestamps**: HA timestamp = local nominal seconds since 1970 + `0x3840`;
+  converted with LGHA's exact `ha_time_to_dos` calendar/leap logic so the
+  listing and `timeSet` match LGHA's two-second DOS values.
+- **CPY**: raw bytes copied, CRC-32 checked.
+- **ASC**: 16-bit HA arithmetic coder and dynamic binary-tree models for
+  literal/char/length/position symbols, 32 KiB decoder ring (`swd_dinit`
+  equivalent), end marker. Decoding is bounded by declared `olen` and
+  output CRC, all model state per call, zero-initialised ring.
+- **HSC**: finite-context (lengths 0..4) arithmetic-coded model with hash
+  chains, frequency blocks, expiry/refresh logic, escape/masking and
+  contraction counters, end marker. Ported into a heap `HaHsc` struct with
+  exact original initialisation (Park-Miller hash table, `NUMCON=10000`,
+  `NUMCFB=32760`, `MAXCLEN=4`, `MAXTVAL=8000`, etc.), all arrays freed on
+  every path; no global state.
+- **Arithmetic input**: bounded to `clen`; valid LGHA streams read 1-2
+  virtual `0xFF` bytes on final normalization, so up to 8 virtual bytes are
+  allowed then `too_far` fails the decoder (prevents corrupt-stream spin).
+  Output cannot exceed `olen`; ASC/HSC pay attention to the decoded end
+  marker and exact output count, CRC-32 is verified with zlib, partial output
+  is deleted on failure.
+- **Provider**: `HaOpen` shares header parsing between listing and extraction
+  (U16 count bounded against file size first), `szMode` is `stored`/`asc`/
+  `hsc`/`dir`/`special`, attrs map to the house `----W` layout, `uOSType` 0,
+  `pathMake` + `CheckStr` + `arcproc` + 8.3 fallback + `-j` work like HKI.
+  XML/HA SFX loads are not claimed, and machine headers other than DOS
+  (`mdilen=2`, `mdtype=1`) are refused.
+
+Verified on VC6, VC4 and Win64 against `lgha/lgha.exe` output and source
+files.  Tracked fixtures `fixtures/ha/` (CPY, ASC, HSC, mixed tree with
+directory + empty file + nested member): all extract byte-identical and
+`lgha.exe x` agrees.  TEMP corpus (forced CPY/ASC/HSC, default, tuned ASC
+`/c16 /l4096`, 150 KB pattern, 200 KB zeros, 479,480 B text, 900 KB CPY
+archive, nested dirs) matches every source file byte-for-byte.  45
+malformed/edge mutations (truncation, signature/count/type/length/CRC/
+machine-header faults, corrupt ASC/HSC payloads, special entries, huge
+declared sizes, path traversal with literal `\` and `0xFF` separators)
+produce no crash, hang, path escape, or partial file; lowercase names are
+normalised, and a flipped ASC padding tail byte is accepted exactly as
+`lgha.exe t` accepts it.  Forced `XACRETT_8DOT3=1` gives `LONGFI~1.TXT`.
+Note `lgha.exe` itself crashes extracting some large ASC members from its
+own generated archives (e.g. the 150 KB pattern member); our decoder
+matches the source bytes and CRCs there.
+
 ## Reproducing the compressed tables
 
 Both table-compression steps are reproducible entirely from the tree:

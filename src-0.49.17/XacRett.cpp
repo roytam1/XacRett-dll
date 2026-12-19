@@ -183,6 +183,8 @@ using namespace std;   //こいつを入れないと使えません。
 #include "OpenArchive\OpenBlakHole.h"
 #include "HkiTool.h"
 #include "OpenArchive\OpenHki.h"
+#include "HaTool.h"
+#include "OpenArchive\OpenHa.h"
 #include "OpenArchive\OpenDummy.h"//未対応用のダミー
 
 #ifndef _DEBUG
@@ -797,6 +799,10 @@ void DllSub(void)//ロードする
 
 	t=t->AddTail( new CHkiTool );
 	o=o->AddTail( new COpenHki);
+	ArchiveListMap[t]=o;
+
+	t=t->AddTail( new CHaTool );
+	o=o->AddTail( new COpenHa);
 	ArchiveListMap[t]=o;
 
 	g_pToolList->Msg=RegisterWindowMessage(WM_ARCEXTRACT);
@@ -1445,6 +1451,8 @@ int ArcNameToNum(LPCSTR buffer )
 		return ARCHIVETYPE_BLAKHOLE;
 	else if (lstrcmp(buffer,"HKI Extract")==0)
 		return ARCHIVETYPE_HKI;
+	else if (lstrcmp(buffer,"HA Extract")==0)
+		return ARCHIVETYPE_HA;
 	else
 		return ARCHIVETYPE_UNKNOWN ;
 }

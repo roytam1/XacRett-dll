@@ -221,6 +221,9 @@ OBJS = \
     $(OBJDIR)\QipTool_cpp.obj \
     $(OBJDIR)\BlakHoleDecode_cpp.obj \
     $(OBJDIR)\BlakHoleTool_cpp.obj \
+    $(OBJDIR)\HaDecode_cpp.obj \
+    $(OBJDIR)\HaTool_cpp.obj \
+    $(OBJDIR)\OpenArchive_OpenHa_cpp.obj \
     $(OBJDIR)\HkiCrypt_cpp.obj \
     $(OBJDIR)\HkiDecode_cpp.obj \
     $(OBJDIR)\HkiPpmd_cpp.obj \
@@ -743,6 +746,12 @@ $(OBJDIR)\BlakHoleDecode_cpp.obj : BlakHoleDecode.cpp
 $(OBJDIR)\BlakHoleTool_cpp.obj : BlakHoleTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
+$(OBJDIR)\HaDecode_cpp.obj : HaDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\HaTool_cpp.obj : HaTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
 $(OBJDIR)\HkiCrypt_cpp.obj : HkiCrypt.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
@@ -888,6 +897,9 @@ $(OBJDIR)\OpenArchive_OpenQip_cpp.obj : OpenArchive\OpenQip.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenBlakHole_cpp.obj : OpenArchive\OpenBlakHole.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenHa_cpp.obj : OpenArchive\OpenHa.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenHki_cpp.obj : OpenArchive\OpenHki.cpp

@@ -450,6 +450,14 @@ SOURCE=.\BlakHoleTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\HaDecode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\HaTool.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\HkiCrypt.cpp
 # End Source File
 # Begin Source File
@@ -1001,6 +1009,14 @@ SOURCE=.\BlakHoleTool.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\HaDecode.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\HaTool.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\HkiCrypt.h
 # End Source File
 # Begin Source File
@@ -1494,6 +1510,10 @@ SOURCE=.\OpenArchive\OpenBlakHole.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenHa.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenHki.cpp
 # End Source File
 # Begin Source File
@@ -1795,6 +1815,10 @@ SOURCE=.\OpenArchive\OpenQip.h
 # Begin Source File
 
 SOURCE=.\OpenArchive\OpenBlakHole.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenHa.h
 # End Source File
 # Begin Source File
 
