@@ -4567,6 +4567,36 @@ byte, corrupt/truncated streams fail loudly, and `platform.ja`, `omni.ja`,
 `runnewmatrix.py` and the 357-archive UHARC corpus are unchanged.  VC6
 build/link 0 FAIL; VC4 compiles all nine touched units.
 
+## BlakHole (.bh archives) -- DONE
+
+`ARCHIVETYPE_BLAKHOLE` 91 (`CBlakHoleTool` / `COpenBlakHole`, engine
+`BlakHoleDecode.cpp`).  Format from the BlakHole RE project in the workarea
+root (`BlakHole/README.md`, clean-room reconstruction of ZipTV's
+ztvBlakHole/ztvUnBH): a sequence of 37-byte headers + name + data, no
+central directory.  Magic `42 48 05 07`; header fields as documented in
+`BlakHoleDecode.h`.  Methods 0 (stored) and 8 (raw DEFLATE via zlib
+`inflateInit2(-15)`); optional bit 0 encryption is traditional PKZIP
+(ZipCrypto: 12-byte verifier = 10 random + CRC bytes 2/3, key stream
+continued over the payload), with the 12-byte header included in `csize`.
+`BhCheckBuffer` scans for the first magic (the reference does) and requires
+a valid 37-byte header, printable name bytes, the record to fit in the file,
+and method 0/8; `BhOpen` keeps the entries in memory so listing and
+extraction share one parser.  `CBlakHoleTool::Extract` uses
+`CheckStr`/`pathMake` (+ `-j`), calls the overwrite `arcproc` callback, asks
+for a password via `GetPassword()` (`-p` works headless), and deletes the
+output on a bad password/CRC/truncated stream.  Listing shows DOS date/time,
+attributes, sizes, CRC and `stored`/`deflate` mode.  Registered after
+StuffItX (type 91, `NUM_ARCHIVETYPE` 91).
+
+Fixtures: `fixtures/bh/` (5 archives produced by the original
+`ARCCOMP.EXE 1.0b` from `BlakHole/decomp-orig/` from the house LICENCE,
+`EMPTY.TXT` and `sub/note.txt`): `ARCEXT.EXE 1.0b -t` returns OK for every
+member, and our DLL lists/extracts them byte-exact on VC6, VC4 and Win64;
+a wrong password fails loudly with no output file.  No new source or build
+system dependency: `ZipCrypto` and zlib are already in the tree.  (The
+reconstruction's `arccomp.exe`/`arcext.exe` and the original tools agree on
+the format; the original `ARCEXT.EXE` is the oracle.)
+
 ## Reproducing the compressed tables
 
 Both table-compression steps are reproducible entirely from the tree:

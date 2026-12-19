@@ -95,6 +95,9 @@ OBJS = \
     $(OBJDIR)\QipDecode.obj \
     $(OBJDIR)\QipTool.obj \
     $(OBJDIR)\OpenArchive_OpenQip.obj \
+    $(OBJDIR)\BlakHoleDecode.obj \
+    $(OBJDIR)\BlakHoleTool.obj \
+    $(OBJDIR)\OpenArchive_OpenBlakHole.obj \
     $(OBJDIR)\QuantumCore.obj \
     $(OBJDIR)\QuantumDecode.obj \
     $(OBJDIR)\QuantumTool.obj \
@@ -513,6 +516,15 @@ $(OBJDIR)\QipTool.obj : QipTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenQip.obj : OpenArchive\OpenQip.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\BlakHoleDecode.obj : BlakHoleDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\BlakHoleTool.obj : BlakHoleTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenBlakHole.obj : OpenArchive\OpenBlakHole.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\QuantumCore.obj : QuantumCore.cpp

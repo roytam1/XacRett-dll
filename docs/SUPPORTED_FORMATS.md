@@ -1,9 +1,9 @@
 # Supported formats
 
-Source of truth for what this tree claims to open. Last updated 2026-12-01
+Source of truth for what this tree claims to open. Last updated 2026-12-19
 from the source (`src-0.49.17/*Tool.cpp`, `OpenArchive/Open*.cpp`,
 `XacRett.cpp`, `XacRett.h`) and the verification notes in `AGENTS.md`.
-Type numbers now run 0-90 (91 `ARCHIVETYPE_*` values including UNKNOWN).
+Type numbers now run 0-91 (92 `ARCHIVETYPE_*` values including UNKNOWN).
 `docs/` holds project documentation; the file itself is plain ASCII.
 
 How routing works (read before adding or reordering a provider):
@@ -80,6 +80,7 @@ Conventions used below:
 | SIT 88 | `CSitTool` / `COpenSit` | `sit` | `SIT!` + `rLau` | `fixtures/stuffit/`: classic 0/13/15 fixtures verified | Classic container, data/resource forks, methods 0/1/2/3/13/15; method 5 verified on two mirror fixtures. Classic encryption unsupported (external Mac `MKey`). |
 | SIT5 89 | `CSit5Tool` / `COpenSit5` | `sit` | `StuffIt (c)1997-` banner | `Canfield.sit` + 18 banner fixtures parsed; Arsenic members byte-exact | 100-byte banner, offset-linked tree, forks, SFX stub, RC4+MD5 password check. |
 | SITX 90 | `CSitxTool` / `COpenSitx` | `sitx` | `StuffIt!` + full element/catalog parse | `fixtures/stuffit/sitx-{deflate,brimstone,x86}.sitx`: byte-exact; official `lsar`/`unar` 1.8.1 agree; TEMP 15-case matrix 15/15 | Own container + stored/Brimstone-PPMd-G/modified-Deflate/RC4/x86-filter. Solid forks sliced after full-stream size/CRC verification; temp-file member commits. Recovery/redundancy tails list only the validated prefix and extraction is refused. Authentic `freshDragInstall.img.sitx`: `frshDrag.img` 765460480 B listed, full extraction deliberately refused (validated prefix ends at 181403648 B). |
+| BH 91 | `CBlakHoleTool` / `COpenBlakHole` | `bh` | scan `42 48 05 07` + 37-byte header (`total header+name == 37+namelen`, method 0/8, record fits) | `fixtures/bh/` (5 archives from the original `ARCCOMP.EXE` 1.0b: stored, deflate c1/c2, encrypted `-psecret`, and a 3-member `multi.bh` with a subdirectory): every member byte-exact on VC6/VC4/Win64 and `ARCEXT.EXE 1.0b` `-t` reports OK | BlakHole `.bh` of ZipTV (ARCCOMP/ARCEXT): sequential records, stored/raw DEFLATE, optional traditional PKZIP encryption; password via `-p`; no central directory. |
 | TAR+BROTLI 86 | `CTbrTool` / `COpenTbr` | `br`, `tbr` | decode whole stream to fixed temp, then base tar `CheckSum` | `fixtures/brotli/tree.tar.br`: 4/4 files byte-exact | Same temp-delegation design as `CTzstTool`. Registered at the end of `DllSub` so the magic-less `.br` Check cannot preempt stricter providers. |
 | CPIO+BROTLI 87 | `CCpioBrTool` / `COpenCpioBr` | `br` (cpio content wins via Check) | decode whole stream to fixed temp, then base-cpio magic | `fixtures/brotli/tree.cpio.br`: 4/4 files byte-exact | Same temp-delegation design as `CCpioZstTool`. |
 | YZ1 45 | `CYz1Tool` / `COpenYz1` | `yz1` | `yz01` (+SFX tail-size scan); `all_size`/`head_size`/`fnum` sane | `fixtures/yz1/` (plain/pw/lib + all-empty + mixed): 176 archives 0-diff vs SDK impl, key cases = `yzdec.exe` | Password via `MessINPUT` hook: listing uses `-p` only (never prompts, 0 members without it); extraction prompts once per session (cached; empty result not cached). `all_size >= head_size` tolerated. Single-file tools below with `pathMake83` + YZ1/GCA covered. |

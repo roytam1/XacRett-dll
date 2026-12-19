@@ -442,6 +442,14 @@ SOURCE=.\QipTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\BlakHoleDecode.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\BlakHoleTool.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\QPakTool.cpp
 # End Source File
 # Begin Source File
@@ -969,6 +977,14 @@ SOURCE=.\QipTool.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\BlakHoleDecode.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\BlakHoleTool.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\QPakTool.h
 # End Source File
 # Begin Source File
@@ -1438,6 +1454,10 @@ SOURCE=.\OpenArchive\OpenQip.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\OpenArchive\OpenBlakHole.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\OpenArchive\OpenQPak.cpp
 # End Source File
 # Begin Source File
@@ -1731,6 +1751,10 @@ SOURCE=.\OpenArchive\OpenPackz.h
 # Begin Source File
 
 SOURCE=.\OpenArchive\OpenQip.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\OpenArchive\OpenBlakHole.h
 # End Source File
 # Begin Source File
 

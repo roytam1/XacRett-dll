@@ -219,6 +219,8 @@ OBJS = \
     $(OBJDIR)\PitTool_cpp.obj \
     $(OBJDIR)\QipDecode_cpp.obj \
     $(OBJDIR)\QipTool_cpp.obj \
+    $(OBJDIR)\BlakHoleDecode_cpp.obj \
+    $(OBJDIR)\BlakHoleTool_cpp.obj \
     $(OBJDIR)\QPakTool_cpp.obj \
     $(OBJDIR)\QuantumCore_cpp.obj \
     $(OBJDIR)\QuantumDecode_cpp.obj \
@@ -263,6 +265,7 @@ OBJS = \
     $(OBJDIR)\OpenArchive_OpenBsa_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenIs3_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenQip_cpp.obj \
+    $(OBJDIR)\OpenArchive_OpenBlakHole_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenQuantum_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenUha_cpp.obj \
     $(OBJDIR)\zlib_adler32_c.obj \
@@ -729,6 +732,12 @@ $(OBJDIR)\QipDecode_cpp.obj : QipDecode.cpp
 $(OBJDIR)\QipTool_cpp.obj : QipTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
+$(OBJDIR)\BlakHoleDecode_cpp.obj : BlakHoleDecode.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\BlakHoleTool_cpp.obj : BlakHoleTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
 $(OBJDIR)\QPakTool_cpp.obj : QPakTool.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
@@ -859,6 +868,9 @@ $(OBJDIR)\OpenArchive_OpenIs3_cpp.obj : OpenArchive\OpenIs3.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenQip_cpp.obj : OpenArchive\OpenQip.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\OpenArchive_OpenBlakHole_cpp.obj : OpenArchive\OpenBlakHole.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\OpenArchive_OpenQuantum_cpp.obj : OpenArchive\OpenQuantum.cpp
@@ -1567,4 +1579,4 @@ vars :
 	@echo COMPATFLAG = $(COMPATFLAG)
 	@echo CFLAGS     = $(CFLAGS)
 	@echo UNRAR_CFLAGS = $(UNRAR_CFLAGS)
-	@echo objects    = 300
+	@echo objects    = 303
