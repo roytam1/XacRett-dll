@@ -3681,6 +3681,27 @@ listing hands it to the SDK as the archive password.  So an encrypted
 archive lists as 0 members when no password was given, and lists its
 members when one was -- with no prompt either way.
 
+The password dialog can now be cancelled with its title-bar Close
+button (also Esc / Alt+F4): `PassProc` ends the dialog on
+`WM_COMMAND IDCANCEL`, `WM_CLOSE` and `WM_SYSCOMMAND SC_CLOSE`.
+Official 0.49.17 only handled `IDOK`/`IDC_MASK`, so DefDlgProc's
+close-button `IDCANCEL` notification fell through and the dialog
+stayed open.  `GetPassword()` now clears `m_pPass` before
+`DialogBoxParam` (it used to leave a dangling pointer) and allocates
+an empty string for any non-`IDOK` result, preserving the existing
+empty-password semantics for callers such as ZIP's and ALZ's 3-try
+loops.  A file-static `s_passCancelled` latch (cleared by
+`SetPasswordArg()` at every new `XacRett()` call) makes later
+`GetPassword()` calls in the same operation return the empty string
+without reopening the dialog, so clicking X once discards the
+prompt instead of showing it up to three times.  Verified with a
+live-dialog harness posting `WM_SYSCOMMAND SC_CLOSE`, `WM_CLOSE` and
+`WM_COMMAND IDCANCEL` to HKI, RAR5 and ZIP/AES dialogs on VC6 and
+VC4: each closes and aborts the operation without a crash or hang,
+a second `XacRett()` call in the same process prompts again, and
+typing `secret` + `IDOK` still extracts byte-exactly.  VC6/VC4/Win64
+builds pass.
+
 ## DGC (the ".dgc" archives of the DGC Archiver)
 
 `ARCHIVETYPE_DGC` 74 (`DgcTool.cpp` + `OpenArchive/OpenDgc.cpp`, with

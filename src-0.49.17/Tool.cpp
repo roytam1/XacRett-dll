@@ -16,9 +16,11 @@ char* CTool::m_pPassArg=NULL;
 HWND			CTool::hWnd=NULL;
 UINT			CTool::Msg=0;
 bool			CTool::m_Endflg=false;
+static bool s_passCancelled = false;
 
 void CTool::SetPasswordArg(const char* pw)
 {
+	s_passCancelled = false;
 	delete [] m_pPassArg;
 	m_pPassArg = NULL;
 	if( pw && *pw )
@@ -39,10 +41,30 @@ char* CTool::GetPassword()
 		return m_pPass;
 		}
 
-	delete [] m_pPass;
+	if( s_passCancelled )
+		{
+		// The user closed the dialog during this XacRett() call:
+		// give the retry loops an empty password without reopening it.
+		delete [] m_pPass;
+		m_pPass = new char[1];
+		if( m_pPass ) m_pPass[0] = '\0';
+		return m_pPass;
+		}
 
-	DialogBoxParam( InsTance, MAKEINTRESOURCE(IDD_PASS),
-					NULL,(DLGPROC)PassProc, (LPARAM)(&m_pPass) );
+	delete [] m_pPass;
+	m_pPass = NULL;
+
+	{
+		int r = DialogBoxParam( InsTance, MAKEINTRESOURCE(IDD_PASS),
+						NULL,(DLGPROC)PassProc, (LPARAM)(&m_pPass) );
+		if( r != IDOK )
+			s_passCancelled = true;
+	}
+	if( !m_pPass )
+		{
+		m_pPass = new char[1];
+		if( m_pPass ) m_pPass[0] = '\0';
+		}
 
 	return m_pPass;
 
@@ -74,6 +96,12 @@ BOOL CALLBACK CTool::PassProc( HWND dlg,UINT msg,WPARAM wp,LPARAM lp )
 			EndDialog(dlg,IDOK);
 			return TRUE;
 		}
+		else if( LOWORD(wp)==IDCANCEL )
+		{
+			// Esc, or DefDlgProc's close-button notification.
+			EndDialog(dlg,IDCANCEL);
+			return TRUE;
+		}
 		else if( LOWORD(wp)==IDC_MASK )
 		{
 			if( BST_CHECKED==
@@ -88,6 +116,13 @@ BOOL CALLBACK CTool::PassProc( HWND dlg,UINT msg,WPARAM wp,LPARAM lp )
 												NULL,TRUE );
 			return TRUE;
 		}
+	}
+	else if( msg==WM_CLOSE ||
+	         (msg==WM_SYSCOMMAND && (wp & 0xFFF0)==SC_CLOSE) )
+	{
+		// Title-bar Close or Alt+F4: discard the prompt.
+		EndDialog(dlg,IDCANCEL);
+		return TRUE;
 	}
 	return FALSE;
 }
