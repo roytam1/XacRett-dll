@@ -10,9 +10,6 @@
 #endif
 #include <string.h>
 #include <stdlib.h>
-#if defined(_MSC_VER) && _MSC_VER < 1200
-#pragma optimize("", off)
-#endif
 unsigned char d3u_dgroup[54476];
 static const unsigned char uha03_dg_init_blob[6433] = {
   0xed,0x9d,0x07,0x7c,0x53,0xd5,0xdb,0xc7,0x4f,0xd2,0x3d,0x6e,0x6f,0x59,0xa5,0xec,

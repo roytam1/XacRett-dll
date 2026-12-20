@@ -81,12 +81,6 @@
  */
 
 #include "zutil.h"
-/* VC4 CL 10.x miscompiles the optimized inflate loop on InstallShield
- * chunked raw-Deflate streams (short/wrong output).  /Od is verified
- * byte-exact and costs about 2.5 KiB in the DLL; VC6/x64 do not see it. */
-#if defined(_MSC_VER) && _MSC_VER < 1200
-#pragma optimize("", off)
-#endif
 #include "inftrees.h"
 #include "inflate.h"
 #include "inffast.h"
@@ -658,6 +652,13 @@ unsigned copy;
    will return Z_BUF_ERROR if it has not reached the end of the stream.
  */
 
+/* VC4 CL 10.x miscompiles the optimized inflate() state machine on
+ * InstallShield chunked raw-Deflate streams (short/wrong output).
+ * Only inflate() itself needs /Od; optimization is restored right
+ * after it below.  VC6/x64 never see the pragma. */
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", off)
+#endif
 int ZEXPORT inflate(strm, flush)
 z_streamp strm;
 int flush;
@@ -1373,6 +1374,10 @@ int flush;
     return ret;
 }
 
+/* Resume normal optimization after the single VC4 /Od function above. */
+#if defined(_MSC_VER) && _MSC_VER < 1200
+#pragma optimize("", on)
+#endif
 int ZEXPORT inflateEnd(strm)
 z_streamp strm;
 {

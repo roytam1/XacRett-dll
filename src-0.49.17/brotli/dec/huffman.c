@@ -11,13 +11,10 @@
 #include "../common/constants.h"
 #include "../common/platform.h"
 
-/* VC6 miscompiles this translation unit at /O2 (the Huffman tables come
-   out wrong, so decoding a valid stream fails with FORMAT_CL_SPACE).  The
-   tables are built a handful of times per member, so an unoptimised TU
-   costs nothing measurable.  Only VC6 is affected. */
-#if defined(_MSC_VER) && (_MSC_VER == 1200)
-#pragma optimize("", off)
-#endif
+/* VC6 miscompiles BrotliBuildCodeLengthsHuffmanTable at /O2 (the Huffman
+   tables come out wrong, so decoding a valid stream fails with
+   FORMAT_CL_SPACE).  Only that one function needs /Od; optimization is
+   restored right after it.  Only VC6 is affected. */
 
 #if defined(__cplusplus) || defined(c_plusplus)
 extern "C" {
@@ -107,6 +104,9 @@ static BROTLI_INLINE int NextTableBitSize(const uint16_t* const count,
   return len - root_bits;
 }
 
+#if defined(_MSC_VER) && (_MSC_VER == 1200)
+#pragma optimize("", off)
+#endif
 void BrotliBuildCodeLengthsHuffmanTable(HuffmanCode* table,
                                         const uint8_t* const code_lengths,
                                         uint16_t* count) {
@@ -174,6 +174,10 @@ void BrotliBuildCodeLengthsHuffmanTable(HuffmanCode* table,
   } while (++bits <= BROTLI_HUFFMAN_MAX_CODE_LENGTH_CODE_LENGTH);
 }
 
+/* Restore normal optimization after the single VC6 /Od function above. */
+#if defined(_MSC_VER) && (_MSC_VER == 1200)
+#pragma optimize("", on)
+#endif
 uint32_t BrotliBuildHuffmanTable(HuffmanCode* root_table,
                                  int root_bits,
                                  const uint16_t* const symbol_lists,

@@ -239,10 +239,16 @@ call, so keep applying them:
   with all 1481 files still byte-exact.
 - VC6 optimizer trap: `brotli/dec/huffman.c` needs `#pragma optimize("",
   off)` under `_MSC_VER == 1200`.  At `/O2` VC6 miscompiles the Huffman
-  table builder and valid streams fail with `FORMAT_CL_SPACE` (-6); with
-  the pragma (or `/Od`) the same unit decodes correctly.  The first
-  working cross-check was a standalone harness linked against the exact
-  DLL objects, which isolated the fault to the optimizer, not the glue.
+  table builder and valid streams fail with `FORMAT_CL_SPACE` (-6).
+  Narrowed: only `BrotliBuildCodeLengthsHuffmanTable` needs /Od;
+  `optimize("", on)` before `BrotliBuildHuffmanTable` restores
+  optimization for the remaining functions (moving the off line past
+  the first function breaks `platform.ja`; optimizing only the second/
+  third passes).  VC6 DLL 1,609,728 -> 1,605,632 (-4,096) with all
+  1481 `platform.ja` files byte-exact and `fixtures/brotli/` unchanged.
+  The first working cross-check was a standalone harness linked against
+  the exact DLL objects, which isolated the fault to the optimizer, not
+  the glue.
 - ZIP method 10 (DCL Implode) is implemented via vendored `pkdcl.c`/
   `pkdcl.h` (`src-0.49.17/pkdcl/`, PKDCLX 1.1.2, MIT-0, taken from
   the Xtro-Zip `unzip60` reference tree). `CZipTool::UnDcl` feeds
@@ -4491,9 +4497,14 @@ Format facts verified on `fixtures/is5/` (the `ICA16` sample, 1998-06-25):
 
 VC4 trap: CL 10.x at /O2 miscompiles `zlib/inflate.c` on these chunked
 raw-Deflate streams -- 28 of 40 members came out short/wrong, while VC6
-was exact.  `/Od` on IsTool.cpp and ZData changed nothing; `/Od` on
-inflate.c fixed all 40 and costs only about 2.5 KiB in the DLL.  The
-guarded pragma is in `zlib/inflate.c`; VC6/x64 never see it.
+was exact.  `/Od` on IsTool.cpp and ZData changed nothing.  Narrowed:
+only the `inflate()` function needs /Od (`#pragma optimize("", off)`
+immediately before it, `optimize("", on)` before `inflateEnd()`);
+moving the off line past `inflate()` reproduces the failures, while
+every other function in inflate.c stays /O2.  VC4 DLL whole-file /Od
+1,773,056 -> 1,772,032 (-1,024) with all 40 members byte-exact and 44
+mixed CAB/ZIP/StuffItX/UHARC/HKI/7z fixtures matching VC6.  VC6/x64
+never see the pragma.
 
 Verified: all 40 members / 2,890,940 bytes are byte-identical to an
 independent Python reader (u16LE chunk length + raw Deflate) on VC6, VC4
@@ -4540,9 +4551,13 @@ crashes), and `optimize("x", on)` does not restore optimization; only
 the single off->on transition is usable.  Bisection on the prefix: 46
 functions /Od CRASHES, 47 PASSES in each unit.  All nine `gmud-*` fixtures
 extract rc=0 with the same 44-file tree, including from a clean build.
-Core 6 (`UhaDec4_06.cpp`) needs no pragma.  VC4 DLL: 1,811,968 ->
-1,755,136 (-56,832).  VC6/x64 never see the guards.  Do NOT track the
-large fixtures.
+Core 6 (`UhaDec4_06.cpp`) needs no pragma, nor do the two generated C
+table-init wrappers (`uha03_dec4_dg.c`, `uha04_dec4_seed.c`, /Od
+dropped there in the same narrowing pass; their only function just
+calls zlib inflate with headroom).  `mktables.py` now emits the single
+off->on boundary for cores 3/4 and reproduces all eight generated
+units byte-for-byte.  VC4 DLL: 1,811,968 -> 1,755,136 (-56,832).
+VC6/x64 never see the guards.  Do NOT track the large fixtures.
 
 ## Brotli file providers: .br, .tar.br, .cpio.br
 

@@ -18,9 +18,6 @@
 #endif
 #include <string.h>
 #include <stdlib.h>
-#if defined(_MSC_VER) && _MSC_VER < 1200
-#pragma optimize("", off)
-#endif
 unsigned char d4v_seed_436100[512];
 unsigned char d4v_price_seed[34458];
 static const unsigned char uha04_seed_init_blob[2326] = {

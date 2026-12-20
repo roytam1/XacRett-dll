@@ -36,10 +36,10 @@ TARGETS = [
     ('dec4c_rom2.h', 'xac_dec4c_rom2_init', False),
 ]
 
-# The core-4 decoders are miscompiled by CL 10.x at /O2 (the ver 3/4
-# "x" archives crash); /Od is required there.  VC6 and later are fine.
-OD_TARGETS = {'uha03_dec4_dg.c', 'uha04_dec4_seed.c',
-              'UhaDec4_03.cpp', 'UhaDec4_04.cpp', 'UhaDec4_06.cpp'}
+# The core-3/core-4 decoders are miscompiled by CL 10.x at /O2 (the ver 3/4
+# "x" archives crash); /Od is required there.  The table-init wrappers and
+# core 6 are fine optimized.  VC6 and later are fine.
+OD_TARGETS = {'UhaDec4_03.cpp', 'UhaDec4_04.cpp'}
 
 NUM = r'(?:0[xX][0-9a-fA-F]+|\d+)(?:[uUlL]*)'
 PAT = re.compile(
@@ -194,6 +194,23 @@ def wire_inits():
             d = d.replace(ob, nb)
         open(p, 'wb').write(d)
         print('wired', fname)
+    # The single off-to-on optimization boundary in each core-3/4 unit
+    # (CL 10.x needs the leading prefix /Od, then the rest /O2).
+    on_before = {
+        'UhaDec4_03.cpp': 'unsigned int d3uc_lookup_model_entry(dec3w_ctx *c)\n',
+        'UhaDec4_04.cpp': 'void d4vc_ppm_list_update_32(dec4v_ctx *c, unsigned int sym)\n',
+    }
+    onblock = ('#if defined(_MSC_VER) && _MSC_VER < 1200\n'
+               '#pragma optimize("", on)\n'
+               '#endif\n')
+    for fname, marker in on_before.items():
+        p = os.path.join(DST, fname)
+        d = open(p, 'rb').read()
+        ob = marker.encode('ascii')
+        nb = (onblock + marker).encode('ascii')
+        assert d.count(ob) == 1, (fname, marker, d.count(ob))
+        open(p, 'wb').write(d.replace(ob, nb, 1))
+        print('pinned optimize on', fname)
 
 
 for f, initname, exported in TARGETS:
