@@ -82,6 +82,14 @@ static void xac_uha06_init(void) {
 }
 
 
+#if defined(__GNUC__)
+#define DEC4C_INLINE __inline__ __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define DEC4C_INLINE __inline
+#else
+#define DEC4C_INLINE
+#endif
+
 #define D4_DICT_MAX (32UL << 20) /* 32 MB max for method 39 */
 
 #define DEC4C_SEE_LEN 0x8000U
@@ -102,15 +110,15 @@ static void xac_uha06_init(void) {
 #define D4C_S_O4MPS SI(0x458564U)
 #define D4C_S_O4MRU SI(0x45a564U)
 
-static unsigned char dec4c_rom8(unsigned long a)
+static DEC4C_INLINE unsigned char dec4c_rom8(unsigned long a)
 {
     unsigned long off = a - 0x422BA0UL;
-    if (a < 0x422BA0UL || off >= sizeof(DEC4C_DG_422BA0))
-        return 0;
-    return DEC4C_DG_422BA0[off];
+    if (off < sizeof(DEC4C_DG_422BA0))
+        return DEC4C_DG_422BA0[off];
+    return 0;
 }
 
-static unsigned long dec4c_rom32(unsigned long a)
+static unsigned long dec4c_rom32_slow(unsigned long a)
 {
     unsigned long v = dec4c_rom8(a);
     v |= ((unsigned long)dec4c_rom8(a + 1UL)) << 8;
@@ -119,10 +127,24 @@ static unsigned long dec4c_rom32(unsigned long a)
     return v;
 }
 
+static DEC4C_INLINE unsigned long dec4c_rom32(unsigned long a)
+{
+    unsigned long off = a - 0x422BA0UL;
+    if (off <= sizeof(DEC4C_DG_422BA0) - 4UL) {
+        const unsigned char *p = DEC4C_DG_422BA0 + off;
+        return (unsigned long)p[0]
+            | ((unsigned long)p[1] << 8)
+            | ((unsigned long)p[2] << 16)
+            | ((unsigned long)p[3] << 24);
+    }
+    return dec4c_rom32_slow(a);
+}
+
 typedef struct dec4c_ctx_s {
     int method;
     unsigned long dictsize;
     unsigned long dictmask;
+    unsigned long dictlim;
     unsigned char *dict;      /* history buffer (wraps at dictsize) */
     unsigned long pos;        /* write position (0x45d110) */
     /* Range coder (0x419a4d): 5 priming bytes, 32-bit code/range */
@@ -248,6 +270,7 @@ int UhaDec4_06Init(void **ctx, int method)
     /* dict = 1 << (((m-24) % 16) + 10), as in 0.6 dec4; +0x100 mirror */
     c->dictsize = 1UL << (unsigned)(((method - 24) % 16) + 10);
     c->dictmask = c->dictsize - 1UL;
+    c->dictlim = c->dictsize + 0x100UL;
     c->dict = (unsigned char *)calloc(1, (size_t)(c->dictsize + 0x100UL));
     c->mh1 = (unsigned long *)calloc(0x80000UL, sizeof(unsigned long));
     c->mh2 = (unsigned long *)calloc(0x80000UL, sizeof(unsigned long));
@@ -346,7 +369,7 @@ static int dec4c_rc_lt(dec4c_ctx *c, unsigned long total, unsigned long p)
     return c->code < range * p;
 }
 
-static void dec4c_rc_dec(dec4c_ctx *c, unsigned long lo, unsigned long hi)
+static DEC4C_INLINE void dec4c_rc_dec(dec4c_ctx *c, unsigned long lo, unsigned long hi)
 {
     unsigned long range = c->range;
     c->code = c->code - lo * range;
@@ -359,14 +382,14 @@ static void dec4c_rc_dec(dec4c_ctx *c, unsigned long lo, unsigned long hi)
 
 static unsigned char dec4c_tb(dec4c_ctx *c, unsigned long i)
 {
-    if (i < c->dictsize + 0x100UL && c->dict)
+    if (i < c->dictlim)
         return c->dict[i];
     return 0;
 }
 
-static unsigned char dec4c_hist(dec4c_ctx *c, unsigned long back)
+static DEC4C_INLINE unsigned char dec4c_hist(dec4c_ctx *c, unsigned long back)
 {
-    return dec4c_tb(c, (c->pos - back) & c->dictmask);
+    return c->dict[(c->pos - back) & c->dictmask];
 }
 
 static void dec4c_push_hist(dec4c_ctx *c, unsigned char b)
@@ -378,12 +401,14 @@ static void dec4c_push_hist(dec4c_ctx *c, unsigned char b)
     c->pos = (pos + 1UL) & c->dictmask;
 }
 
-/* Equal-byte count backwards from a and b (max 64). */
+/* Equal-byte count backwards from a and b (max 64).  a and b are ring
+ * positions, or positions in the +0x100 mirror; the 64-byte back scan
+ * therefore stays inside the allocated dictionary. */
 static unsigned dec4c_match_len(dec4c_ctx *c, unsigned long a, unsigned long b)
 {
     unsigned n = 0;
     while (n < 0x40U &&
-           dec4c_tb(c, (a - n) & 0xFFFFFFFFUL) == dec4c_tb(c, (b - n) & 0xFFFFFFFFUL))
+           c->dict[(a - n) & 0xFFFFFFFFUL] == c->dict[(b - n) & 0xFFFFFFFFUL])
         n++;
     return n;
 }
@@ -393,7 +418,7 @@ static unsigned dec4c_match_len(dec4c_ctx *c, unsigned long a, unsigned long b)
  * the same search inline; kept out of the build to avoid a duplicate. */
 
 /* 0x40e810: update match-flag model. */
-static void dec4c_match_flag_update(dec4c_ctx *c, unsigned ctx, unsigned k)
+static DEC4C_INLINE void dec4c_match_flag_update(dec4c_ctx *c, unsigned ctx, unsigned k)
 {
     unsigned base = 4U * ctx;
     if (k == 1)
@@ -725,7 +750,7 @@ static void dec4c_rescale_o4(dec4c_ctx *c)
 
 /* Order-2 record access (0x423684, 20 bytes = 5 u32 LE). */
 #define DEC4C_O2_LOW 0x10000UL
-static void dec4c_o2r(dec4c_ctx *c, unsigned long i, unsigned char r[20])
+static DEC4C_INLINE void dec4c_o2r(dec4c_ctx *c, unsigned long i, unsigned char r[20])
 {
     unsigned k;
     if (i < DEC4C_O2_LOW) {
@@ -1360,7 +1385,7 @@ static void dec4c_after_symbol(dec4c_ctx *c, unsigned char sym, int dlo)
                     }
                     cntv = c->g_e38a & 7UL;
                     if (sym == c->ty3[cntv])
-                        c->cnt3[cntv] = (c->cnt3[cntv] + 1UL) & 0xFFFFFFFFUL;
+                        c->cnt3[cntv] = (unsigned char)((c->cnt3[cntv] + 1UL) & 0xFFUL);
                     else
                         c->cnt3[cntv] >>= 1;
                     {
@@ -1474,7 +1499,7 @@ static int dec4c_match_model(dec4c_ctx *c)
             if (basev != 0xFFFFFFFFUL && ((basev - pos) & mask) >= 0x140UL) {
                 if (basev < 0x40UL)
                     basev = (basev + c->dictsize) & 0xFFFFFFFFUL;
-                if (dec4c_tb(c, (cur - 0xCUL) & 0xFFFFFFFFUL) == dec4c_tb(c, (basev - 0xCUL) & 0xFFFFFFFFUL)) {
+                if (c->dict[(cur - 0xCUL) & 0xFFFFFFFFUL] == c->dict[(basev - 0xCUL) & 0xFFFFFFFFUL]) {
                     unsigned len = dec4c_match_len(c, (cur - 1UL) & 0xFFFFFFFFUL, (basev - 1UL) & 0xFFFFFFFFUL);
                     if (len >= best) {
                         best = len;
@@ -1507,10 +1532,10 @@ static int dec4c_match_model(dec4c_ctx *c)
             dstv = (pos - c->g45d130) & mask;
             if (((dstv - pos) & mask) >= 0x104UL) {
                 unsigned long a = (dstv - 4UL) & mask;
-                unsigned long v = (unsigned long)dec4c_tb(c, (a + 3UL) & 0xFFFFFFFFUL) |
-                    ((unsigned long)dec4c_tb(c, (a + 2UL) & 0xFFFFFFFFUL) << 8) |
-                    ((unsigned long)dec4c_tb(c, (a + 1UL) & 0xFFFFFFFFUL) << 16) |
-                    ((unsigned long)dec4c_tb(c, a) << 24);
+                unsigned long v = (unsigned long)c->dict[(a + 3UL) & 0xFFFFFFFFUL] |
+                    ((unsigned long)c->dict[(a + 2UL) & 0xFFFFFFFFUL] << 8) |
+                    ((unsigned long)c->dict[(a + 1UL) & 0xFFFFFFFFUL] << 16) |
+                    ((unsigned long)c->dict[a] << 24);
                 if ((v & 0xFFFFUL) == (c0 & 0xFFFFUL) ||
                     (v & 0xFFFF00FFUL) == (c0 & 0xFFFF00FFUL) ||
                     (v & 0xFFFFFF00UL) == (c0 & 0xFFFFFF00UL)) {
@@ -1551,7 +1576,7 @@ static int dec4c_match_model(dec4c_ctx *c)
             ctx = ((unsigned)ctx + (unsigned)e) & 0xFFU;
         }
         if (c->pend != 0xFFFFFFFFUL) {
-            if (dec4c_tb(c, c->pend) == dec4c_tb(c, dstv)) {
+            if (c->dict[c->pend] == c->dict[dstv]) {
                 dec4c_match_flag_update(c, ctx, 2);
                 c->mlen[mlen_a] = 0;
                 c->g45d114 = 0;
@@ -1632,7 +1657,7 @@ static int dec4c_match_model(dec4c_ctx *c)
         }
         rem = len;
         for (;;) {
-            unsigned char b = dec4c_tb(c, dstv);
+            unsigned char b = c->dict[dstv];
             dec4c_output(c, b);
             dec4c_after_symbol(c, b, (rem <= 8UL) ? 1 : 0);
             dec4c_push_hist(c, b);
@@ -1674,7 +1699,33 @@ static void dec4c_see_bump(dec4c_ctx *c, unsigned i, int up)
         *p = (*p - (*p >> 6)) & 0xFFFFFFFFUL;
 }
 
-static unsigned dec4c_cost(dec4c_ctx *c, unsigned idx);
+/* Cost table (0x429ed4 prefix sum, 0x419ac0) for add_cost. */
+static unsigned short dec4c_cost_tab[0x8000];
+static int dec4c_cost_ready;
+
+static void dec4c_cost_init(void)
+{
+    unsigned acc = 0;
+    unsigned k;
+    if (dec4c_cost_ready)
+        return;
+    for (k = 0; k < 0x4000U; k++) {
+        unsigned raw = (unsigned)DEC4C_DG_429ED2[2 + 2 * k] |
+                       ((unsigned)DEC4C_DG_429ED2[3 + 2 * k] << 8);
+        acc = (k == 0) ? raw : ((acc + raw) & 0xFFFFU);
+        dec4c_cost_tab[k] = (unsigned short)acc;
+    }
+    dec4c_cost_tab[0x4000] = (unsigned short)(((unsigned)DEC4C_DG_429ED2[0x8003] << 8) & 0xFFFFU);
+    dec4c_cost_ready = 1;
+}
+
+static DEC4C_INLINE unsigned dec4c_cost(dec4c_ctx *c, unsigned idx)
+{
+    (void)c;
+    if (!dec4c_cost_ready)
+        dec4c_cost_init();
+    return dec4c_cost_tab[idx & 0x7FFFUL];
+}
 
 static unsigned long dec4c_g68c(dec4c_ctx *c)
 {
@@ -1683,7 +1734,7 @@ static unsigned long dec4c_g68c(dec4c_ctx *c)
 
 /* decode_symbol preamble (0x41030f up to order-4 probe): context
  * setup + order-2 record load. Returns L10c in *out and l50 in *out50. */
-static void dec4c_decode_symbol_pre(dec4c_ctx *c, unsigned long *out_l10c,
+static DEC4C_INLINE void dec4c_decode_symbol_pre(dec4c_ctx *c, unsigned long *out_l10c,
                                     unsigned char *out_l50, unsigned char rec[20])
 {
     unsigned bm = (c->binmode != 0) ? 1UL : 0UL;
@@ -1717,7 +1768,7 @@ static void dec4c_decode_symbol_pre(dec4c_ctx *c, unsigned long *out_l10c,
     o2i = c69c & 0x1FFFFUL;
     if (c->pend != 0xFFFFFFFFUL) {
         c->nex = 1;
-        c->excl[0] = dec4c_tb(c, c->pend);
+        c->excl[0] = c->dict[c->pend];
         c->pend = 0xFFFFFFFFUL; /* take, like Rust Option::take() */
     }
     /* per-phase threshold slots (per_d4/per_e8 tables not yet typed;
@@ -2314,47 +2365,16 @@ static void dec4c_o2_update(dec4c_ctx *c, unsigned char sym)
 }
 
 /* Delta helpers (0x423684+0x140000, binary mode). */
-static unsigned long dec4c_delta_entry(dec4c_ctx *c, unsigned k)
+static const unsigned long dec4c_delta_base[8] = {0U, 0x10000UL, 0x30000UL, 0x50000UL, 0x60000UL, 0x70000UL, 0x80000UL, 0xF0000UL};
+
+static DEC4C_INLINE unsigned long dec4c_delta_entry(dec4c_ctx *c, unsigned k)
 {
-    static const unsigned long base[8] = {0U, 0x10000UL, 0x30000UL, 0x50000UL, 0x60000UL, 0x70000UL, 0x80000UL, 0xF0000UL};
-    return (base[k & 7UL] + c->didx[k & 7UL]) & 0xFFFFFUL;
+    return (dec4c_delta_base[k & 7UL] + c->didx[k & 7UL]) & 0xFFFFFUL;
 }
 
-static void dec4c_de(dec4c_ctx *c, unsigned long i, unsigned char e[4])
+static DEC4C_INLINE void dec4c_de(dec4c_ctx *c, unsigned long i, unsigned char e[4])
 {
-    unsigned long idx = i & 0xFFFFFUL;
-    e[0] = c->delta[idx][0];
-    e[1] = c->delta[idx][1];
-    e[2] = c->delta[idx][2];
-    e[3] = c->delta[idx][3];
-}
-
-static void dec4c_delta_step(dec4c_ctx *c, unsigned char e[4], unsigned char sym)
-{
-    unsigned e0 = e[0], e1 = e[1], e2 = e[2], e3 = e[3] & 0x7FUL;
-    unsigned h0, h1, h3, m0, m1, m2, m3;
-    unsigned hv = (e1 >= 0xFEUL) ? 1UL : 0UL;
-    unsigned mv = (e0 >= 0xFEUL) ? 1UL : 0UL;
-    unsigned low = (e3 < 2UL) ? 1UL : 0UL;
-    h0 = hv ? (((e0 + 1UL) >> 1) & 0xFFUL) : e0;
-    h1 = (hv ? (((e1 + 1UL) >> 1) & 0xFFUL) : e1) + 1UL;
-    h3 = (e3 < 0x7FUL) ? e3 + 1UL : e3;
-    m0 = (mv ? (((e0 + 1UL) >> 1) & 0xFFUL) : e0) + 1UL;
-    m1 = mv ? (((e1 + 1UL) >> 1) & 0xFFUL) : e1;
-    m2 = low ? (unsigned)sym : e2;
-    m3 = ((low ? 0UL : (e3 >> 1)) + 0x80UL) & 0xFFFFFFFFUL;
-    if (sym == e2) {
-        e[0] = (unsigned char)h0;
-        e[1] = (unsigned char)h1;
-        /* e[2] unchanged */
-        e[3] = (unsigned char)h3;
-    } else {
-        e[0] = (unsigned char)m0;
-        e[1] = (unsigned char)m1;
-        e[2] = (unsigned char)m2;
-        e[3] = (unsigned char)m3;
-    }
-    (void)c;
+    memcpy(e, c->delta[i & 0xFFFFFUL], 4);
 }
 
 /* 0x40e885: binary-mode delta predictor lookup. Returns entry index or
@@ -2424,32 +2444,35 @@ static unsigned long dec4c_delta_lookup(dec4c_ctx *c)
     }
     c->delta[t7][2] = (unsigned char)(((clo + clo) - b4) & 0xFFUL);
     while (order < 8U) {
-        unsigned long ei = dec4c_delta_entry(c, order);
-        unsigned char e[4];
-        dec4c_de(c, ei, e);
-        if (e[0] != 0 && e[3] < 0x80UL) {
-            unsigned long num = ((unsigned long)e[1] << 8) * (unsigned long)e[3];
-            unsigned long d = e[0];
-            if (num >= (best + 1UL) * d) {
-                best = num / d;
-                best_idx = order;
+        unsigned long ei = (dec4c_delta_base[order] + c->didx[order]) & 0xFFFFFUL;
+        const unsigned char *ep = c->delta[ei];
+        unsigned long e0 = ep[0];
+        if (e0 != 0) {
+            unsigned long e3 = ep[3];
+            if (e3 < 0x80UL) {
+                unsigned long e1 = ep[1];
+                unsigned long num = (e1 << 8) * e3;
+                if (num >= (best + 1UL) * e0) {
+                    best = num / e0;
+                    best_idx = order;
+                }
             }
         }
         order += 1U;
     }
     if (best_idx < 8U) {
-        unsigned long ei = dec4c_delta_entry(c, best_idx);
-        unsigned char e[4];
-        dec4c_de(c, ei, e);
-        if (e[1] > e[0] || (e[3] & 0x7FUL) > 1UL) {
+        unsigned long ei = (dec4c_delta_base[best_idx] + c->didx[best_idx]) & 0xFFFFFUL;
+        const unsigned char *ep = c->delta[ei];
+        unsigned long e0 = ep[0], e1 = ep[1], e3 = ep[3];
+        if (e1 > e0 || (e3 & 0x7FUL) > 1UL) {
             if (c64c > 1UL)
                 c->g_e398 = (best_idx == 7U) ? 1U : 0U;
-            if (e[0] == 2U && (unsigned)((e[1] - 3U) & 0xFFUL) < 4U) {
-                unsigned long i = (((unsigned long)e[1] << 3) - 0x18UL + best_idx) & 0xFFFFFFFFUL;
+            if (e0 == 2U && (unsigned)((e1 - 3U) & 0xFFUL) < 4U) {
+                unsigned long i = ((e1 << 3) - 0x18UL + best_idx) & 0xFFFFFFFFUL;
                 c->pair_p = (i * 2UL) & 0xFFFFFFFFUL;
             }
-            if (e[0] == 3U && (unsigned)((e[1] - 4U) & 0xFFUL) < 4U) {
-                unsigned long i = (((unsigned long)e[1] << 3) - 0x20UL + best_idx) & 0xFFFFFFFFUL;
+            if (e0 == 3U && (unsigned)((e1 - 4U) & 0xFFUL) < 4U) {
+                unsigned long i = ((e1 << 3) - 0x20UL + best_idx) & 0xFFFFFFFFUL;
                 c->pair_p = (i * 2UL + 0x40UL) & 0xFFFFFFFFUL;
             }
             c->g_e396 = (unsigned char)best_idx;
@@ -2466,21 +2489,21 @@ static void dec4c_delta_update(dec4c_ctx *c, unsigned char sym)
 {
     unsigned order;
     for (order = 0; order < 8U; order++) {
-        unsigned long ei = dec4c_delta_entry(c, order);
-        unsigned char e[4];
-        dec4c_de(c, ei, e);
-        if (e[0] != 0 && order == c->g_e396) {
+        unsigned long ei = (dec4c_delta_base[order] + c->didx[order]) & 0xFFFFFUL;
+        unsigned char *ep = c->delta[ei];
+        unsigned e0 = ep[0], e1 = ep[1], e2 = ep[2], e3 = ep[3];
+        if (e0 != 0 && order == c->g_e396) {
             if (c->g_e399 != 0) {
-                unsigned long x = (sym == e[2]) ? (unsigned)e[1] : (unsigned)e[0];
-                unsigned long q = dec4c_dv((x << 14) & 0xFFFFFFFFUL, ((unsigned)e[0] + (unsigned)e[1]) & 0xFFFFFFFFUL);
-                unsigned cst = dec4c_cost(c, q);
-                if (sym == e[2])
+                unsigned long x = (sym == e2) ? e1 : e0;
+                unsigned long q = dec4c_dv((x << 14) & 0xFFFFFFFFUL, (e0 + e1) & 0xFFFFFFFFUL);
+                unsigned cst = dec4c_cost(c, (unsigned)q);
+                if (sym == e2)
                     c->g_e39f = 0;
                 c->g45c658 = (c->g45c658 + cst) & 0xFFFFFFFFUL;
             }
             if (c->pair_p != 0xFFFFFFFFUL) {
                 unsigned long p = c->pair_p & 0x7EUL;
-                unsigned i = (sym == e[2]) ? 1UL : 0UL;
+                unsigned i = (sym == e2) ? 1U : 0U;
                 c->pair[p + i] = (unsigned char)(c->pair[p + i] + 1U);
                 if (c->pair[p + 1UL] >= 0xFEU || c->pair[p] >= 0xFEU) {
                     c->pair[p] = (unsigned char)(((unsigned)c->pair[p] + 1U) >> 1);
@@ -2488,17 +2511,40 @@ static void dec4c_delta_update(dec4c_ctx *c, unsigned char sym)
                 }
             }
         }
-        if (e[0] == 0) {
-            c->delta[ei][0] = 2;
-            c->delta[ei][1] = 2;
-            c->delta[ei][2] = sym;
-            c->delta[ei][3] = 0;
+        if (e0 == 0) {
+            ep[0] = 2;
+            ep[1] = 2;
+            ep[2] = sym;
+            ep[3] = 0;
         } else {
-            dec4c_delta_step(c, e, sym);
-            c->delta[ei][0] = e[0];
-            c->delta[ei][1] = e[1];
-            c->delta[ei][2] = e[2];
-            c->delta[ei][3] = e[3];
+            unsigned e3m = e3 & 0x7FU;
+            if (sym == e2) {
+                unsigned h0, h1, h3;
+                if (e1 >= 0xFEU) {
+                    h0 = ((e0 + 1U) >> 1) & 0xFFU;
+                    h1 = (((e1 + 1U) >> 1) & 0xFFU) + 1U;
+                } else {
+                    h0 = e0;
+                    h1 = e1 + 1U;
+                }
+                h3 = (e3m < 0x7FU) ? e3m + 1U : e3m;
+                ep[0] = (unsigned char)h0;
+                ep[1] = (unsigned char)h1;
+                ep[3] = (unsigned char)h3;
+            } else {
+                unsigned m0, m1, m2, m3;
+                if (e0 >= 0xFEU)
+                    m0 = (unsigned char)((((e0 + 1U) >> 1) & 0xFFU) + 1U);
+                else
+                    m0 = (unsigned char)(e0 + 1U);
+                m1 = (e0 >= 0xFEU) ? (unsigned char)(((e1 + 1U) >> 1) & 0xFFU) : (unsigned char)e1;
+                m2 = (e3m < 2U) ? sym : (unsigned char)e2;
+                m3 = (unsigned char)(((e3m < 2U) ? 0U : (e3m >> 1)) + 0x80U);
+                ep[0] = (unsigned char)m0;
+                ep[1] = (unsigned char)m1;
+                ep[2] = (unsigned char)m2;
+                ep[3] = (unsigned char)m3;
+            }
         }
     }
 }
@@ -3071,27 +3117,6 @@ static void dec4c_to_binary_mode(dec4c_ctx *c)
     c->seg_end = c->out_pos;
 }
 
-/* Cost table (0x429ed4 prefix sum, 0x419ac0) for add_cost. */
-static unsigned dec4c_cost(dec4c_ctx *c, unsigned idx)
-{
-    static unsigned short cost[0x8000];
-    static int cost_init = 0;
-    unsigned acc = 0;
-    unsigned k;
-    (void)c;
-    if (!cost_init) {
-        for (k = 0; k < 0x4000U; k++) {
-            unsigned raw = (unsigned)DEC4C_DG_429ED2[2 + 2 * k] |
-                           ((unsigned)DEC4C_DG_429ED2[3 + 2 * k] << 8);
-            acc = (k == 0) ? raw : ((acc + raw) & 0xFFFFU);
-            cost[k] = (unsigned short)acc;
-        }
-        cost[0x4000] = (unsigned short)(((unsigned)DEC4C_DG_429ED2[0x8003] << 8) & 0xFFFFU);
-        cost_init = 1;
-    }
-    return cost[idx & 0x7FFFUL];
-}
-
 static unsigned dec4c_cx(unsigned long c_)
 {
     return (c_ >= 0x310UL) ? 0x30FUL : (unsigned)c_;
@@ -3120,14 +3145,19 @@ static void dec4c_add_cost(dec4c_ctx *c, unsigned long lo, unsigned long hi)
 /* sum over f[k] where seen[k]!=0 or bm[k] (masked_sum, o1.rs) */
 static unsigned dec4c_masked_sum(dec4c_ctx *c, unsigned fo, unsigned seen, const unsigned char bm[256])
 {
-    unsigned s = 0;
+    /* Branchless over the 256 symbols; the sum is masked once at the end
+     * (256 * 0xFFFF fits in 32 bits). */
+    const unsigned short *f = c->o1t[fo][1];
+    const unsigned short *sn = c->o1t[seen][1];
+    unsigned s0 = 0, s1 = 0, s2 = 0, s3 = 0;
     int k;
-    (void)c;
-    for (k = 0; k < 256; k++) {
-        if (c->o1t[seen][1][k] != 0 || bm[k])
-            s = (s + (unsigned)c->o1t[fo][1][k]) & 0xFFFFU;
+    for (k = 0; k < 256; k += 4) {
+        s0 += (unsigned)f[k]     & (0U - (unsigned)(((unsigned)sn[k]     | bm[k])     != 0));
+        s1 += (unsigned)f[k + 1] & (0U - (unsigned)(((unsigned)sn[k + 1] | bm[k + 1]) != 0));
+        s2 += (unsigned)f[k + 2] & (0U - (unsigned)(((unsigned)sn[k + 2] | bm[k + 2]) != 0));
+        s3 += (unsigned)f[k + 3] & (0U - (unsigned)(((unsigned)sn[k + 3] | bm[k + 3]) != 0));
     }
-    return s;
+    return (s0 + s1 + s2 + s3) & 0xFFFFU;
 }
 
 /* map the exclusion list to/from delta space around base (excl_map). */
@@ -3155,7 +3185,7 @@ static unsigned dec4c_excl_total(dec4c_ctx *c, unsigned tree, unsigned frq, unsi
     return tot;
 }
 
-static unsigned long dec4c_mru_see(dec4c_ctx *c, unsigned long ctx, unsigned char s,
+static DEC4C_INLINE unsigned long dec4c_mru_see(dec4c_ctx *c, unsigned long ctx, unsigned char s,
                                    unsigned long f, unsigned siv, unsigned long escc)
 {
     unsigned long t = dec4c_rom32(0x42748dUL + 4UL * (c->mru_n[dec4c_cx(ctx)] & 0x0FUL));
@@ -3586,7 +3616,7 @@ static unsigned char dec4c_o1_decode(dec4c_ctx *c, unsigned long ctx, unsigned l
 }
 
 /* 0x412ed2: queue the update for sym in ctx. */
-static void dec4c_o1_account(dec4c_ctx *c, unsigned long ctx, unsigned long fb, unsigned char sym)
+static DEC4C_INLINE void dec4c_o1_account(dec4c_ctx *c, unsigned long ctx, unsigned long fb, unsigned char sym)
 {
     unsigned i;
     unsigned f;
@@ -3615,7 +3645,7 @@ static void dec4c_o1_cost_avg(dec4c_ctx *c, unsigned long ctx, unsigned long fb,
 }
 
 /* Fenwick add (o1.rs fen_add). */
-static unsigned dec4c_fen_add(dec4c_ctx *c, unsigned ctx, unsigned char sym, unsigned inc)
+static DEC4C_INLINE unsigned dec4c_fen_add(dec4c_ctx *c, unsigned ctx, unsigned char sym, unsigned inc)
 {
     unsigned short *f = c->o1t[ctx][1];
     unsigned short *t = c->o1t[ctx][0];
@@ -3653,7 +3683,7 @@ static void dec4c_o1_halve(dec4c_ctx *c, unsigned long ctx_)
 }
 
 /* 0x40e672: bump symbol in fallback context. */
-static void dec4c_o1_bump(dec4c_ctx *c, unsigned char sym, unsigned long idx)
+static DEC4C_INLINE void dec4c_o1_bump(dec4c_ctx *c, unsigned char sym, unsigned long idx)
 {
     unsigned cc = dec4c_cx(c->g45c690);
     unsigned inc = c->inc_b[dec4c_cx(idx)];
@@ -4018,12 +4048,18 @@ int UhaDec4_06(void *ctx, const unsigned long *cum, unsigned long ncum,
     for (;;) {
         got = (unsigned)rcb(rctx, tmp, (unsigned)sizeof(tmp));
         if (got == 0) break;
+        /* Grow geometrically: the old fixed +8 KB growth copied the
+         * whole packed stream on every chunk border (quadratic for
+         * multi-megabyte archives). */
         if (len + got > cap) {
             unsigned char *nb;
-            nb = (unsigned char *)realloc(c->inbuf, (size_t)(len + got + 8192UL));
+            unsigned long ncap = cap + (cap >> 1) + 8192UL;
+            if (ncap < cap || ncap < len + got)
+                ncap = len + got + 8192UL;
+            nb = (unsigned char *)realloc(c->inbuf, (size_t)ncap);
             if (!nb) { free(c->outflush); c->outflush = 0; return 2; }
             c->inbuf = nb;
-            cap = len + got + 8192UL;
+            cap = ncap;
         }
         memcpy(c->inbuf + len, tmp, got);
         len += got;

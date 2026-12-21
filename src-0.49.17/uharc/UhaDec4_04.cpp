@@ -378,6 +378,14 @@ typedef struct dec4v_ctx {
     unsigned char fx_pad[8];
 } dec4v_ctx;
 
+#if defined(__GNUC__)
+#define D4V_INLINE __inline__ __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define D4V_INLINE __inline
+#else
+#define D4V_INLINE
+#endif
+
 /* The arena port reaches every cell through M8/M16/M32, which clamp the
  * address to the end of its 64 MB buffer (V4O).  The address itself is
  * computed in 32 bits, so an index that runs past the globals wraps
@@ -406,49 +414,92 @@ static unsigned char *d4v_fx(dec4v_ctx *c, unsigned long off)
 
 static unsigned char *d4v_ptr(dec4v_ctx *c, unsigned long addr)
 {
-    if (addr >= D4V_MODEL_BASE && addr < D4V_MODEL_BASE + D4V_MODEL_SIZE)
-        return c->model_mem + (addr - D4V_MODEL_BASE);
+    unsigned long off;
+    off = addr - D4V_MODEL_BASE;
+    if (off < D4V_MODEL_SIZE)
+        return c->model_mem + off;
     /* The globals are one byte array the typed state owns. */
-    if (addr >= D4V_GLOBALS_BASE && addr < D4V_GLOBALS_END)
-        return c->st.fx_42E000 + (addr - D4V_GLOBALS_BASE);
-    if (addr < D4V_IO_SIZE)
-        return c->io_mem + addr;
+    off = addr - D4V_GLOBALS_BASE;
+    if (off < D4V_GLOBALS_END - D4V_GLOBALS_BASE)
+        return c->st.fx_42E000 + off;
+    off = addr;
+    if (off < D4V_IO_SIZE)
+        return c->io_mem + off;
     /* The arena port clamps every address to the end of its buffer, so
      * an address outside the globals, the I/O buffers and the model
      * blocks reads the arena's zero gap.  fx_gap stands in for it. */
     return c->fx_gap;
 }
 
+static D4V_INLINE unsigned char *d4v_ptr_span(dec4v_ctx *c, unsigned long addr,
+                                              unsigned long n)
+{
+    unsigned long off;
+    off = addr - D4V_MODEL_BASE;
+    if (off <= D4V_MODEL_SIZE - n)
+        return c->model_mem + off;
+    off = addr - D4V_GLOBALS_BASE;
+    if (off <= D4V_GLOBALS_END - D4V_GLOBALS_BASE - n)
+        return c->st.fx_42E000 + off;
+    off = addr;
+    if (off <= D4V_IO_SIZE - n)
+        return c->io_mem + off;
+    return 0;
+}
+
 /* Boundary-safe byte-wise accessors: the fixed region is stored in more
  * than one allocation, so a multi-byte access may straddle the boundary
  * between them and must not read a contiguous block of memory. */
-static unsigned int d4v_ld8(dec4v_ctx *c, unsigned long a)
+static D4V_INLINE unsigned int d4v_ld8(dec4v_ctx *c, unsigned long a)
 {
     return *d4v_ptr(c, a);
 }
-static void d4v_st8(dec4v_ctx *c, unsigned long a, unsigned int v)
+static D4V_INLINE void d4v_st8(dec4v_ctx *c, unsigned long a, unsigned int v)
 {
     *d4v_ptr(c, a) = (unsigned char)v;
 }
-static unsigned int d4v_ld16(dec4v_ctx *c, unsigned long a)
+static D4V_INLINE unsigned int d4v_ld16(dec4v_ctx *c, unsigned long a)
 {
+    unsigned char *p = d4v_ptr_span(c, a, 2UL);
+    if (p)
+        return (unsigned int)(p[0] | ((unsigned int)p[1] << 8));
     return (unsigned int)(*d4v_ptr(c, a)
         | ((unsigned int)*d4v_ptr(c, a + 1UL) << 8));
 }
-static void d4v_st16(dec4v_ctx *c, unsigned long a, unsigned int v)
+static D4V_INLINE void d4v_st16(dec4v_ctx *c, unsigned long a, unsigned int v)
 {
+    unsigned char *p = d4v_ptr_span(c, a, 2UL);
+    if (p) {
+        p[0] = (unsigned char)(v & 0xFFU);
+        p[1] = (unsigned char)((v >> 8) & 0xFFU);
+        return;
+    }
     *d4v_ptr(c, a) = (unsigned char)(v & 0xFFU);
     *d4v_ptr(c, a + 1UL) = (unsigned char)((v >> 8) & 0xFFU);
 }
-static unsigned int d4v_ld32(dec4v_ctx *c, unsigned long a)
+static D4V_INLINE unsigned int d4v_ld32(dec4v_ctx *c, unsigned long a)
 {
+    unsigned char *p = d4v_ptr_span(c, a, 4UL);
+    if (p)
+        return (unsigned int)((unsigned int)p[0]
+            | ((unsigned int)p[1] << 8)
+            | ((unsigned int)p[2] << 16)
+            | ((unsigned int)p[3] << 24));
     return (unsigned int)(*d4v_ptr(c, a)
         | ((unsigned int)*d4v_ptr(c, a + 1UL) << 8)
         | ((unsigned int)*d4v_ptr(c, a + 2UL) << 16)
         | ((unsigned int)*d4v_ptr(c, a + 3UL) << 24));
 }
-static void d4v_st32(dec4v_ctx *c, unsigned long a, unsigned int v)
+static D4V_INLINE void d4v_st32(dec4v_ctx *c, unsigned long a, unsigned int v)
 {
+    unsigned char *p = d4v_ptr_span(c, a, 4UL);
+    if (p) {
+        p[0] = (unsigned char)(v & 0xFFU);
+        p[1] = (unsigned char)((v >> 8) & 0xFFU);
+        p[2] = (unsigned char)((v >> 16) & 0xFFU);
+        p[3] = (unsigned char)((v >> 24) & 0xFFU);
+        return;
+    }
     *d4v_ptr(c, a) = (unsigned char)(v & 0xFFU);
     *d4v_ptr(c, a + 1UL) = (unsigned char)((v >> 8) & 0xFFU);
     *d4v_ptr(c, a + 2UL) = (unsigned char)((v >> 16) & 0xFFU);
@@ -458,7 +509,7 @@ static void d4v_st32(dec4v_ctx *c, unsigned long a, unsigned int v)
 /* Little-endian u32 read from a lifted const table.  The rep movsd copies
  * at 0x416515/0x41659F used to read the image through d4v_ptr; the source
  * is a read-only table, so the index goes straight into the array. */
-static unsigned int d4v_tbl_ld32(const unsigned char *t, unsigned long i)
+static D4V_INLINE unsigned int d4v_tbl_ld32(const unsigned char *t, unsigned long i)
 {
     return (unsigned int)t[i]
         | ((unsigned int)t[i + 1] << 8)
@@ -7506,7 +7557,7 @@ l_41CFDB:
     /* UNCERTAIN(0041CFDB): alignment prologue folded; net effect is a
      * straight 20-byte copy [0x45AF14]->[0x45AF00]. */
     for (i = 0; i < 0x14; i++)
-        D4V_TBL_45AF00_8(&c->st, i) = (unsigned long)D4V_TBL_45AF14_8(&c->st, i);
+        D4V_TBL_45AF00_8(&c->st, i) = (unsigned char)D4V_TBL_45AF14_8(&c->st, i);
     var_2C = t3;
     if (t6 > 0x100U)
         goto l_41D370;

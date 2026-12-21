@@ -4580,6 +4580,36 @@ off->on boundary for cores 3/4 and reproduces all eight generated
 units byte-for-byte.  VC4 DLL: 1,811,968 -> 1,755,136 (-56,832).
 VC6/x64 never see the guards.  Do NOT track the large fixtures.
 
+## UHARC core-4 decoder performance sync (unuharc 9ec4b5e)
+
+Ported the applicable non-encoder changes from `unuharc/` 9ec4b5e into
+the three core-4 decoders.  `UhaDec4_03.cpp` and `UhaDec4_04.cpp` now
+define `D3U_INLINE`/`D4V_INLINE`, collapse the pointer-region checks to
+unsigned offset tests and add `d3u_ptr_span`/`d4v_ptr_span` fast paths to
+the 16/32-bit load/store helpers (the monolithic 0.4 file has no block-local
+`d4v_u16_in` helper from the newer modular split, so the generic helpers
+carry the equivalent optimisation; `d3u_ptr`/`d4v_ptr` themselves stay
+non-inline to avoid code expansion).  `UhaDec4_06.cpp` gets the full
+9ec4b5e hot-path set: inline `dec4c_rom8`/`dec4c_rom32` with slow fallback,
+`dictlim`, direct dictionary accesses where indexes are proved in range,
+precomputed `dec4c_cost_tab` via `dec4c_cost_init`, direct delta lookups,
+`memcpy` in `dec4c_de`, branchless `dec4c_masked_sum`, inlined small
+helpers, and geometric input-buffer realloc growth (the old +8 KB growth
+was quadratic on large packed streams).  The two MSVC warning casts from
+89ad1ce are included; encoder-only changes and the 0.4 modular refactor
+were not taken.  The VC4 `#pragma optimize` off->on boundaries in
+`UhaDec4_03.cpp`/`UhaDec4_04.cpp` are unchanged.
+
+Verified byte-exact across VC6/VC4/Win64: 256 archive cases (tracked
+fixtures plus the `unuharc` 0.2/0.3/0.4 corpora) old DLL vs new DLL;
+8/8 tracked `fixtures/uharc` sources on all three builds; and the large
+`gmud-03x`/`gmud-04x`/`gmud-06x` archives (44 files each) identical on
+VC6, VC4 and Win64.  VC6 extraction time: `03x` 42.7 -> 30.4 s,
+`04x` 32.5 -> 25.8 s, `06x` 38.8 -> 20.6 s.  95 truncated/flipped/random
+mutations finished with no crash, hang or odd return code.  Full VC6
+build 0 FAIL; VC4 and Win64 compile/link clean.  Do NOT track the large
+`gmud-*` archives.
+
 ## Brotli file providers: .br, .tar.br, .cpio.br
 
 `ARCHIVETYPE_BR` 85 / `TBR` 86 / `CPIOBR` 87 (`BrotliDecode.h/.cpp`,

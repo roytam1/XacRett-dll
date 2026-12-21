@@ -335,20 +335,48 @@ static unsigned int d3w_o(unsigned int o)
 #define D3U_MODEL_BASE 0x00600000UL
 #define D3U_MODEL_SIZE 0x04000000UL
 
+#if defined(__GNUC__)
+#define D3U_INLINE __inline__ __attribute__((always_inline))
+#elif defined(_MSC_VER)
+#define D3U_INLINE __inline
+#else
+#define D3U_INLINE
+#endif
+
 static unsigned char *d3u_ptr(dec3w_ctx *c, unsigned long addr)
 {
-    if (addr >= D3U_MODEL_BASE && addr < D3U_MODEL_BASE + D3U_MODEL_SIZE)
-        return c->model_mem + (addr - D3U_MODEL_BASE);
+    unsigned long off;
+    off = addr - D3U_MODEL_BASE;
+    if (off < D3U_MODEL_SIZE)
+        return c->model_mem + off;
     /* The globals are one byte array the typed state owns: the DGROUP
      * slice the decoder loads at 0x428000 and the BSS above it. */
-    if (addr >= D3U_GLOBALS_BASE && addr < D3U_GLOBALS_END)
-        return c->st.fx_428000 + (addr - D3U_GLOBALS_BASE);
-    if (addr >= D3U_IO_BASE && addr < D3U_IO_BASE + D3U_IO_SIZE)
-        return c->io_mem + (addr - D3U_IO_BASE);
+    off = addr - D3U_GLOBALS_BASE;
+    if (off < D3U_GLOBALS_END - D3U_GLOBALS_BASE)
+        return c->st.fx_428000 + off;
+    off = addr - D3U_IO_BASE;
+    if (off < D3U_IO_SIZE)
+        return c->io_mem + off;
     /* The arena port clamps every address to the end of its buffer, so
      * an address outside the globals, the I/O buffers and the model
      * blocks reads the arena's zero gap.  fx_gap stands in for it. */
     return &c->fx_gap;
+}
+
+static D3U_INLINE unsigned char *d3u_ptr_span(dec3w_ctx *c, unsigned long addr,
+                                              unsigned long n)
+{
+    unsigned long off;
+    off = addr - D3U_MODEL_BASE;
+    if (off <= D3U_MODEL_SIZE - n)
+        return c->model_mem + off;
+    off = addr - D3U_GLOBALS_BASE;
+    if (off <= D3U_GLOBALS_END - D3U_GLOBALS_BASE - n)
+        return c->st.fx_428000 + off;
+    off = addr - D3U_IO_BASE;
+    if (off <= D3U_IO_SIZE - n)
+        return c->io_mem + off;
+    return 0;
 }
 
 /* Boundary-safe byte-wise accessors: fixed-region data may later live in
@@ -461,32 +489,55 @@ static unsigned char *d3u_ptr(dec3w_ctx *c, unsigned long addr)
  * there. */
 
 
-static unsigned int d3u_ld8(dec3w_ctx *c, unsigned long a)
+static D3U_INLINE unsigned int d3u_ld8(dec3w_ctx *c, unsigned long a)
 {
     return *d3u_ptr(c, a);
 }
-static void d3u_st8(dec3w_ctx *c, unsigned long a, unsigned int v)
+static D3U_INLINE void d3u_st8(dec3w_ctx *c, unsigned long a, unsigned int v)
 {
     *d3u_ptr(c, a) = (unsigned char)v;
 }
-static unsigned int d3u_ld16(dec3w_ctx *c, unsigned long a)
+static D3U_INLINE unsigned int d3u_ld16(dec3w_ctx *c, unsigned long a)
 {
+    unsigned char *p = d3u_ptr_span(c, a, 2UL);
+    if (p)
+        return (unsigned int)(p[0] | ((unsigned int)p[1] << 8));
     return (unsigned int)(*d3u_ptr(c, a) | ((unsigned int)*d3u_ptr(c, a + 1UL) << 8));
 }
-static void d3u_st16(dec3w_ctx *c, unsigned long a, unsigned int v)
+static D3U_INLINE void d3u_st16(dec3w_ctx *c, unsigned long a, unsigned int v)
 {
+    unsigned char *p = d3u_ptr_span(c, a, 2UL);
+    if (p) {
+        p[0] = (unsigned char)(v & 0xFFU);
+        p[1] = (unsigned char)((v >> 8) & 0xFFU);
+        return;
+    }
     *d3u_ptr(c, a) = (unsigned char)(v & 0xFFU);
     *d3u_ptr(c, a + 1UL) = (unsigned char)((v >> 8) & 0xFFU);
 }
-static unsigned int d3u_ld32(dec3w_ctx *c, unsigned long a)
+static D3U_INLINE unsigned int d3u_ld32(dec3w_ctx *c, unsigned long a)
 {
+    unsigned char *p = d3u_ptr_span(c, a, 4UL);
+    if (p)
+        return (unsigned int)((unsigned int)p[0]
+            | ((unsigned int)p[1] << 8)
+            | ((unsigned int)p[2] << 16)
+            | ((unsigned int)p[3] << 24));
     return (unsigned int)(*d3u_ptr(c, a)
         | ((unsigned int)*d3u_ptr(c, a + 1UL) << 8)
         | ((unsigned int)*d3u_ptr(c, a + 2UL) << 16)
         | ((unsigned int)*d3u_ptr(c, a + 3UL) << 24));
 }
-static void d3u_st32(dec3w_ctx *c, unsigned long a, unsigned int v)
+static D3U_INLINE void d3u_st32(dec3w_ctx *c, unsigned long a, unsigned int v)
 {
+    unsigned char *p = d3u_ptr_span(c, a, 4UL);
+    if (p) {
+        p[0] = (unsigned char)(v & 0xFFU);
+        p[1] = (unsigned char)((v >> 8) & 0xFFU);
+        p[2] = (unsigned char)((v >> 16) & 0xFFU);
+        p[3] = (unsigned char)((v >> 24) & 0xFFU);
+        return;
+    }
     *d3u_ptr(c, a) = (unsigned char)(v & 0xFFU);
     *d3u_ptr(c, a + 1UL) = (unsigned char)((v >> 8) & 0xFFU);
     *d3u_ptr(c, a + 2UL) = (unsigned char)((v >> 16) & 0xFFU);
