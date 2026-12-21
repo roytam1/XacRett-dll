@@ -14,13 +14,10 @@ struct CabQuantumDecoder
 	unsigned char	inBuf[QTM_INPUT_MAX];
 	unsigned long	inLen;
 	unsigned long	inPos;
-	unsigned char	pendingByte;
-	int				pendingValid;
 	int				eof;
 	CabQuantumFillFn	fill;
 	void*			fillCtx;
-	unsigned int	bitbuf;
-	int				bitcnt;
+	QtmBitBuf		bits;
 
 	// the window
 	unsigned char*	window;
@@ -53,109 +50,22 @@ struct CabQuantumDecoder
 // word is read as they are.
 // ------------------------------------------------------------------
 
-static int qtmNeedBits( CabQuantumDecoder *d, int n )
-{
-	while( d->bitcnt < n ) {
-		if( d->pendingValid ) {
-			if( d->inPos >= d->inLen ) {
-				int got;
-				if( d->eof ) return 0;
-				got = d->fill( d->fillCtx, d->inBuf, QTM_INPUT_MAX );
-				if( got<=0 ) {
-					d->eof = 1;
-					return 0;
-				}
-				d->inLen = (unsigned long)got;
-				d->inPos = 0;
-			}
-			d->bitbuf = (d->bitbuf << 16) |
-						( ((unsigned int)d->pendingByte<<8) | d->inBuf[d->inPos] );
-			d->inPos++;
-			d->pendingValid = 0;
-			d->bitcnt += 16;
-			continue;
-		}
-		if( d->inPos+1 < d->inLen ) {
-			d->bitbuf = (d->bitbuf << 16) |
-						( ((unsigned int)d->inBuf[d->inPos]<<8) | d->inBuf[d->inPos+1] );
-			d->inPos += 2;
-			d->bitcnt += 16;
-			continue;
-		}
-		if( d->inPos < d->inLen ) {
-			d->pendingByte = d->inBuf[d->inPos];
-			d->pendingValid = 1;
-			d->inPos++;
-			continue;
-		}
-		{
-			int got;
-			if( d->eof ) return 0;
-			got = d->fill( d->fillCtx, d->inBuf, QTM_INPUT_MAX );
-			if( got<=0 ) {
-				d->eof = 1;
-				return 0;
-			}
-			d->inLen = (unsigned long)got;
-			d->inPos = 0;
-		}
-	}
-	return 1;
-}
-
-static int qtmGetBits( CabQuantumDecoder *d, int n, unsigned int *out )
-{
-	if( n==0 ) { *out = 0; return 1; }
-	if( !qtmNeedBits( d, n ) ) return 0;
-	d->bitcnt -= n;
-	*out = ( d->bitbuf >> d->bitcnt ) & ((1u<<n)-1);
-	d->bitbuf &= (1u<<d->bitcnt)-1;
-	return 1;
-}
-
-// Read a number of bits that is not known when the code is compiled.
-static int qtmGetManyBits( CabQuantumDecoder *d, int n, unsigned int *out )
-{
-	unsigned int v = 0;
-	int got = 0;
-
-	while( got<n ) {
-		int take = ( n-got < 16 ? n-got : 16 );
-		unsigned int part;
-		if( !qtmGetBits( d, take, &part ) ) return 0;
-		v = (v<<take) | part;
-		got += take;
-	}
-	*out = v;
-	return 1;
-}
-
-// Put the bits back in line with the bytes.
-static void qtmAlign( CabQuantumDecoder *d )
-{
-	if( d->bitcnt & 7 ) {
-		int drop = d->bitcnt & 7;
-		d->bitcnt -= drop;
-		d->bitbuf &= (1u<<d->bitcnt)-1;
-	}
-}
-
-// ------------------------------------------------------------------
-// The bit source of the shared arithmetic decoder.
-
-static int qtm_getbit( void* ctx )
+// The bit reader.  Bytes come out of the input buffer; the bit buffer
+// itself lives in the shared fast Quantum decoder.
+static int qtm_read_byte( void* ctx )
 {
 	CabQuantumDecoder* d = (CabQuantumDecoder*)ctx;
-	unsigned int bit;
-
-	if( !qtmGetBits( d, 1, &bit ) ) {
-		d->eof = 1;
-		return -1;
+	if( d->inPos >= d->inLen )
+	{
+		int got;
+		if( d->eof ) return -1;
+		got = d->fill( d->fillCtx, d->inBuf, QTM_INPUT_MAX );
+		if( got<=0 ) { d->eof = 1; return -1; }
+		d->inLen = (unsigned long)got;
+		d->inPos = 0;
 	}
-	return (int)bit;
+	return (int)d->inBuf[d->inPos++];
 }
-
-// ------------------------------------------------------------------
 
 CabQuantumDecoder* CabQuantumCreate( int windowBits,
 									 CabQuantumFillFn fill, void *fillCtx )
@@ -203,6 +113,31 @@ void CabQuantumDestroy( CabQuantumDecoder* d )
 	delete [] (BYTE*)d;
 }
 
+// Copy a match that does not wrap around the window.
+static void qtmCopyForward( unsigned char *dest, const unsigned char *src,
+							unsigned int length )
+{
+	unsigned int dist = (unsigned int)(dest - src);
+	if( dist >= length ) {
+		memcpy( dest, src, (size_t)length );
+		return;
+	}
+	if( dist == 1 ) {
+		memset( dest, (int)src[0], (size_t)length );
+		return;
+	}
+	memcpy( dest, src, (size_t)dist );
+	{
+		unsigned int have = dist;
+		while( have < length ) {
+			unsigned int chunk = have;
+			if( chunk > length - have ) chunk = length - have;
+			memcpy( dest + have, dest, (size_t)chunk );
+			have += chunk;
+		}
+	}
+}
+
 // Copy a match out of the window.
 static int qtmCopyMatch( CabQuantumDecoder *d, unsigned int offset, unsigned int length )
 {
@@ -228,8 +163,8 @@ static int qtmCopyMatch( CabQuantumDecoder *d, unsigned int offset, unsigned int
 		while( i-- > 0 ) *dest++ = *src++;
 	}
 	else {
-		src = dest - offset;
-		while( i-- > 0 ) *dest++ = *src++;
+		if( offset == 0 ) return 0;
+		qtmCopyForward( dest, dest - offset, length );
 	}
 	d->windowPosn = posn + length;
 	return 1;
@@ -245,7 +180,7 @@ bool CabQuantumDecode( CabQuantumDecoder* d, unsigned char *out, unsigned long l
 
 		// the header of a frame, which starts the arithmetic coder
 		if( !d->headerRead ) {
-			if( !QtmArithInit( &d->arith, qtm_getbit, d ) ) return false;
+			if( !QtmArithInitFast( &d->arith, &d->bits, qtm_read_byte, d ) ) return false;
 			d->headerRead = 1;
 		}
 
@@ -257,16 +192,19 @@ bool CabQuantumDecode( CabQuantumDecoder* d, unsigned char *out, unsigned long l
 		if( avail < frameEnd ) frameEnd = avail;
 
 		while( d->windowPosn < frameEnd ) {
-			int selector, sym, extra, matchLength;
+			int selector, sym, matchLength;
+			unsigned long raw;
 			unsigned int matchOffset;
 
-			if( !QtmDecodeSymbol( &d->model7, &d->arith, qtm_getbit, d, &selector ) ) return false;
+			if( !QtmDecodeSymbolFast( &d->model7, &d->arith, &d->bits,
+									  qtm_read_byte, d, &selector ) ) return false;
 			if( selector < 4 ) {
 				// a literal byte
 				QtmModel* m = (selector==0) ? &d->model0 :
 							  (selector==1) ? &d->model1 :
 							  (selector==2) ? &d->model2 : &d->model3;
-				if( !QtmDecodeSymbol( m, &d->arith, qtm_getbit, d, &sym ) ) return false;
+				if( !QtmDecodeSymbolFast( m, &d->arith, &d->bits,
+										  qtm_read_byte, d, &sym ) ) return false;
 				d->window[d->windowPosn++] = (unsigned char)sym;
 				d->frameTodo--;
 				continue;
@@ -275,26 +213,34 @@ bool CabQuantumDecode( CabQuantumDecoder* d, unsigned char *out, unsigned long l
 			switch( selector )
 			{
 			case 4:		// a match of three bytes
-				if( !QtmDecodeSymbol( &d->model4, &d->arith, qtm_getbit, d, &sym ) ) return false;
-				if( !qtmGetManyBits( d, QtmPositionExtra[sym], (unsigned int*)&extra ) ) return false;
-				matchOffset = QtmPositionBase[sym] + (unsigned int)extra + 1;
+				if( !QtmDecodeSymbolFast( &d->model4, &d->arith, &d->bits,
+										  qtm_read_byte, d, &sym ) ) return false;
+				if( !QtmReadBitsFast( &d->bits, qtm_read_byte, d,
+									  QtmPositionExtra[sym], &raw ) ) return false;
+				matchOffset = QtmPositionBase[sym] + (unsigned int)raw + 1;
 				matchLength = 3;
 				break;
 
 			case 5:		// a match of four bytes
-				if( !QtmDecodeSymbol( &d->model5, &d->arith, qtm_getbit, d, &sym ) ) return false;
-				if( !qtmGetManyBits( d, QtmPositionExtra[sym], (unsigned int*)&extra ) ) return false;
-				matchOffset = QtmPositionBase[sym] + (unsigned int)extra + 1;
+				if( !QtmDecodeSymbolFast( &d->model5, &d->arith, &d->bits,
+										  qtm_read_byte, d, &sym ) ) return false;
+				if( !QtmReadBitsFast( &d->bits, qtm_read_byte, d,
+									  QtmPositionExtra[sym], &raw ) ) return false;
+				matchOffset = QtmPositionBase[sym] + (unsigned int)raw + 1;
 				matchLength = 4;
 				break;
 
 			case 6:		// a match of a length that is coded as well
-				if( !QtmDecodeSymbol( &d->model6len, &d->arith, qtm_getbit, d, &sym ) ) return false;
-				if( !qtmGetManyBits( d, QtmLengthExtra[sym], (unsigned int*)&extra ) ) return false;
-				matchLength = QtmLengthBase[sym] + extra + 5;
-				if( !QtmDecodeSymbol( &d->model6, &d->arith, qtm_getbit, d, &sym ) ) return false;
-				if( !qtmGetManyBits( d, QtmPositionExtra[sym], (unsigned int*)&extra ) ) return false;
-				matchOffset = QtmPositionBase[sym] + (unsigned int)extra + 1;
+				if( !QtmDecodeSymbolFast( &d->model6len, &d->arith, &d->bits,
+										  qtm_read_byte, d, &sym ) ) return false;
+				if( !QtmReadBitsFast( &d->bits, qtm_read_byte, d,
+									  QtmLengthExtra[sym], &raw ) ) return false;
+				matchLength = QtmLengthBase[sym] + (int)raw + 5;
+				if( !QtmDecodeSymbolFast( &d->model6, &d->arith, &d->bits,
+										  qtm_read_byte, d, &sym ) ) return false;
+				if( !QtmReadBitsFast( &d->bits, qtm_read_byte, d,
+									  QtmPositionExtra[sym], &raw ) ) return false;
+				matchOffset = QtmPositionBase[sym] + (unsigned int)raw + 1;
 				break;
 
 			default:
@@ -318,13 +264,13 @@ bool CabQuantumDecode( CabQuantumDecoder* d, unsigned char *out, unsigned long l
 
 		// the frame is full
 		if( d->frameTodo==0 ) {
-			unsigned int v;
+			unsigned long v;
 			// the bits are put back in line with the bytes, and the
 			// padding that follows is skipped by looking for the byte
 			// 0xFF, which the writer puts at the end of every block
-			qtmAlign( d );
+			d->bits.nbits -= d->bits.nbits & 7;
 			for(;;) {
-				if( !qtmGetBits( d, 8, &v ) ) return false;
+				if( !QtmReadBitsFast( &d->bits, qtm_read_byte, d, 8, &v ) ) return false;
 				if( v==0xFF ) break;
 			}
 			d->headerRead = 0;

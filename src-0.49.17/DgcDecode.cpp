@@ -4,6 +4,12 @@
 #include "zlib/zlib.h"
 #include <stdlib.h>
 
+#if defined(_MSC_VER)
+#define DGC_INLINE __inline
+#else
+#define DGC_INLINE inline
+#endif
+
 // ------------------------------------------------------------------
 // The container
 // ------------------------------------------------------------------
@@ -417,14 +423,14 @@ static void DgcRngInit( DgcRng *r, const unsigned char* buf, unsigned long len )
 	r->range = 0x80;
 }
 
-static unsigned long DgcRngByte( DgcRng *r )
+static DGC_INLINE unsigned long DgcRngByte( DgcRng *r )
 {
 	if( r->pos < r->len ) return r->buf[r->pos++];
 	r->pos++;
 	return 0;
 }
 
-static void DgcRngRenorm( DgcRng *r )
+static DGC_INLINE void DgcRngRenorm( DgcRng *r )
 {
 	while( r->range <= 0x800000ul ) {
 		unsigned long b;
@@ -504,10 +510,13 @@ struct DgcCm
 
 static int DgcBsr32( unsigned long x )
 {
-	int r = 31;
-	if( x ) {
-		while( !(x & 0x80000000ul) ) { x <<= 1; r--; }
-	}
+	int r = 0;
+	if( !x ) return 31;
+	if( x & 0xFFFF0000ul ) { x >>= 16; r += 16; }
+	if( x & 0x0000FF00ul ) { x >>= 8;  r += 8; }
+	if( x & 0x000000F0ul ) { x >>= 4;  r += 4; }
+	if( x & 0x0000000Cul ) { x >>= 2;  r += 2; }
+	if( x & 0x00000002ul ) { r += 1; }
 	return r;
 }
 
@@ -542,6 +551,7 @@ static unsigned long DgcCmLiteral( DgcRng *r, DgcCm *C, int prev )
 	unsigned long saved[8];
 	unsigned long v58 = 0x80000, v57 = 0x80000;
 	int i;
+	unsigned long *pb = &pair[256 * prev];
 
 	// the prepare pass
 	chain = (unsigned long)prev | 0x100;
@@ -557,27 +567,27 @@ static unsigned long DgcCmLiteral( DgcRng *r, DgcCm *C, int prev )
 	// the main loop: the eight bits of the literal, MSB first
 	node = 1;
 	for( i=0; i<8; i++ ) {
-		unsigned long pr, bound, code, rng, p;
+		unsigned long pr, bound, code, rng, lv, pv;
 		int bit;
-		pr = (w * lit[node] + pair[256*prev + node] * (4096ul - w)) >> 12;
+		lv = lit[node];
+		pv = pb[node];
+		pr = (w * lv + pv * (4096ul - w)) >> 12;
 		DgcRngRenorm( r );
 		code = r->code; rng = r->range;
 		bound = pr * (rng >> 12);
 		if( code < bound ) {
 			bit = 0;
 			r->range = bound;
-			v58 = (v58 * lit[node]) >> 12;
-			v57 = (v57 * pair[256*prev + node]) >> 12;
-			p = pair[256*prev + node];
-			pair[256*prev + node] = p + ((4096ul - p) >> C->p_pair);
+			v58 = (v58 * lv) >> 12;
+			v57 = (v57 * pv) >> 12;
+			pb[node] = pv + ((4096ul - pv) >> C->p_pair);
 		} else {
 			bit = 1;
 			r->range = rng - bound;
 			r->code = code - bound;
-			v58 = (v58 * (4096ul - lit[node])) >> 12;
-			p = pair[256*prev + node];
-			v57 = (v57 * (4096ul - p)) >> 12;
-			pair[256*prev + node] = p - (p >> C->p_pair);
+			v58 = (v58 * (4096ul - lv)) >> 12;
+			v57 = (v57 * (4096ul - pv)) >> 12;
+			pb[node] = pv - (pv >> C->p_pair);
 		}
 		node = 2*node + (unsigned long)bit;
 		value = 2*value + (unsigned long)bit;
@@ -585,16 +595,18 @@ static unsigned long DgcCmLiteral( DgcRng *r, DgcCm *C, int prev )
 
 	// the restore pass: the same nodes as the prepare pass
 	chain = (unsigned long)prev | 0x100;
-	for( i=0; i<8; i++ ) {
-		unsigned long bit = chain & 1, nd = chain >> 1, p = saved[i], q;
-		lit[nd] = p;
-		if( bit ) { lit[nd] = p - (p >> C->p_lit);
-				   q = pair[256*value + nd];
-				   pair[256*value + nd] = q - (q >> C->p_pairb); }
-		else     { lit[nd] = p + ((4096ul - p) >> C->p_lit);
-				   q = pair[256*value + nd];
-				   pair[256*value + nd] = q + ((4096ul - q) >> C->p_pairb); }
-		chain = nd;
+	{
+		unsigned long *qb = &pair[256 * (int)(value & 0xFF)];
+		for( i=0; i<8; i++ ) {
+			unsigned long bit = chain & 1, nd = chain >> 1, p = saved[i], q;
+			if( bit ) { lit[nd] = p - (p >> C->p_lit);
+					   q = qb[nd];
+					   qb[nd] = q - (q >> C->p_pairb); }
+			else     { lit[nd] = p + ((4096ul - p) >> C->p_lit);
+					   q = qb[nd];
+					   qb[nd] = q + ((4096ul - q) >> C->p_pairb); }
+			chain = nd;
+		}
 	}
 
 	// the state and the context weight
@@ -616,32 +628,32 @@ static unsigned long DgcCmMatch( DgcRng *r, DgcCm *C, int prev )
 	unsigned long w = a5[ci];
 	unsigned long v18 = 0x80000, v17 = 0x80000, v19 = 0, v8 = 1;
 	int v21 = 8;
+	unsigned long *pb = &pair[256 * prev];
 
 	for(;;) {
-		unsigned long pr, bound, code, rng;
+		unsigned long pr, bound, code, rng, lv, pv;
 		int v13, last;
-		pr = (w * lit[v8] + pair[256*prev + v8] * (4096ul - w)) >> 12;
+		lv = lit[v8];
+		pv = pb[v8];
+		pr = (w * lv + pv * (4096ul - w)) >> 12;
 		DgcRngRenorm( r );
 		code = r->code; rng = r->range;
 		bound = pr * (rng >> 12);
 		if( code < bound ) {
-			unsigned long p;
 			r->range = bound;
-			v18 = (v18 * lit[v8]) >> 12;
-			v17 = (v17 * pair[256*prev + v8]) >> 12;
+			v18 = (v18 * lv) >> 12;
+			v17 = (v17 * pv) >> 12;
 			v13 = 0;
-			p = pair[256*prev + v8];
-			pair[256*prev + v8] = p + ((4096ul - p) >> C->p_pair);
-			lit[v8] += (4096ul - lit[v8]) >> C->p_lit;
+			pb[v8] = pv + ((4096ul - pv) >> C->p_pair);
+			lit[v8] = lv + ((4096ul - lv) >> C->p_lit);
 		} else {
-			unsigned long p = pair[256*prev + v8];
 			r->range = rng - bound;
 			r->code = code - bound;
-			v18 = (v18 * (4096ul - lit[v8])) >> 12;
-			v17 = (v17 * (4096ul - p)) >> 12;
+			v18 = (v18 * (4096ul - lv)) >> 12;
+			v17 = (v17 * (4096ul - pv)) >> 12;
 			v13 = 1;
-			pair[256*prev + v8] = p - (p >> C->p_pair);
-			lit[v8] -= lit[v8] >> C->p_lit;
+			pb[v8] = pv - (pv >> C->p_pair);
+			lit[v8] = lv - (lv >> C->p_lit);
 		}
 		last = (v21 == 1);
 		v8 = (unsigned long)v13 + 2*v8;
@@ -691,12 +703,13 @@ static void DgcEntropyDecode( DgcCm *C, unsigned long params,
 			prev = (int)b;
 		} else {
 			unsigned long b = DgcCmLiteral( &r, C, prev );
-			unsigned long rl, n, i;
+			unsigned long rl, n;
 			prev = (int)b;
 			rl = DgcRngSym( &r, C->run, 32, C->p_run, 32*b );
 			n = rl + 1;
 			if( pos + n > outlen ) n = outlen - pos;
-			for( i=0; i<n; i++ ) out[pos++] = (unsigned char)b;
+			memset( out + pos, (int)b, (size_t)n );
+			pos += n;
 		}
 	}
 }
@@ -754,35 +767,48 @@ static int DgcPretransformInverse( DgcCm *C, unsigned long params,
 	static unsigned long tbl[65536];
 	DgcRng r;
 	unsigned long minlen, key = 0, op = 0, ip = 0;
+	int lzsh = (params >> 28) & 0xF;
 	int i;
 
-	DgcCmInit( C, params );
+	(void)C;
 	DgcRngInit( &r, model, lenModel );
 	for( i=0; i<32; i++ ) { m1[i] = 2048; m2[i] = 2048; }
 	for( i=0; i<65536; i++ ) tbl[i] = 0xFFFFFFFFul;
-	minlen = 1ul << C->p_minlen;
+	minlen = 1ul << ((params >> 24) & 0xF);
 
 	while( op < outlen ) {
-		unsigned long nr = DgcRngSym( &r, m1, 32, C->p_lzsh, 0 );
+		unsigned long nr = DgcRngSym( &r, m1, 32, lzsh, 0 );
 		unsigned long k;
-		for( k=0; k<nr && op<outlen; k++ ) {
-			out[op] = (ip<n) ? data[ip] : 0;
-			ip++;
+		// the literals: the common case is ip < n (no end padding)
+		k = 0;
+		while( k < nr && op < outlen && ip < n ) {
+			unsigned char b = data[ip++];
+			out[op] = b;
 			tbl[key] = op;
-			key = ((key & 0xFF) << 8) | out[op];
+			key = ((key & 0xFF) << 8) | b;
 			op++;
+			k++;
+		}
+		while( k < nr && op < outlen ) {
+			out[op] = 0;
+			tbl[key] = op;
+			key = (key & 0xFF) << 8;
+			op++;
+			k++;
 		}
 		if( op >= outlen ) break;
 		{
-			unsigned long ln = minlen + DgcRngSym( &r, m2, 32, C->p_lzsh, 0 );
+			unsigned long ln = minlen + DgcRngSym( &r, m2, 32, lzsh, 0 );
 			if( ln && tbl[key] != 0xFFFFFFFFul ) {
 				unsigned long src = tbl[key];
 				for( k=0; k<ln && op<outlen; k++ ) {
-					if( src >= outlen ) { out[op] = 0; src = 0; }
-					else out[op] = out[src];
+					unsigned char b;
+					if( src >= outlen ) { b = 0; src = 0; }
+					else b = out[src];
 					src++;
+					out[op] = b;
 					tbl[key] = op;
-					key = ((key & 0xFF) << 8) | out[op];
+					key = ((key & 0xFF) << 8) | b;
 					op++;
 				}
 			}

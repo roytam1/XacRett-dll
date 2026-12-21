@@ -22,17 +22,56 @@ static void wr32(unsigned char* p, unsigned long v)
 }
 
 /* The standard reflected CRC-32, also used for the directory/legacy trailer. */
+static unsigned long crc32LocalTable[8][256];
+static int crc32LocalReady = 0;
+
+static void crc32LocalInit()
+{
+    int i, j, k;
+    if (crc32LocalReady) return;
+    for (i = 0; i < 256; i++) {
+        unsigned long c = (unsigned long)i;
+        for (j = 0; j < 8; j++)
+            c = (c & 1) ? (0xEDB88320UL ^ (c >> 1)) : (c >> 1);
+        crc32LocalTable[0][i] = c & 0xFFFFFFFFUL;
+    }
+    for (k = 1; k < 8; k++) {
+        for (i = 0; i < 256; i++) {
+            unsigned long c = crc32LocalTable[k - 1][i];
+            crc32LocalTable[k][i] =
+                (crc32LocalTable[0][c & 0xFF] ^ (c >> 8)) & 0xFFFFFFFFUL;
+        }
+    }
+    crc32LocalReady = 1;
+}
+
 static unsigned long crc32Local(const unsigned char* p, unsigned long n,
                                 unsigned long seed)
 {
-    unsigned long c = ~seed;
-    unsigned i;
-    while (n--) {
-        c ^= *p++;
-        for (i = 0; i < 8; i++)
-            c = (c >> 1) ^ (0xEDB88320UL & (0UL - (c & 1UL)));
+    unsigned long c = (~seed) & 0xFFFFFFFFUL;
+    crc32LocalInit();
+    while (n >= 8) {
+        unsigned long lo = (unsigned long)p[0] |
+                           ((unsigned long)p[1] << 8) |
+                           ((unsigned long)p[2] << 16) |
+                           ((unsigned long)p[3] << 24);
+        c ^= lo;
+        c = (crc32LocalTable[7][c & 0xFF] ^
+             crc32LocalTable[6][(c >> 8) & 0xFF] ^
+             crc32LocalTable[5][(c >> 16) & 0xFF] ^
+             crc32LocalTable[4][(c >> 24) & 0xFF] ^
+             crc32LocalTable[3][p[4]] ^
+             crc32LocalTable[2][p[5]] ^
+             crc32LocalTable[1][p[6]] ^
+             crc32LocalTable[0][p[7]]) & 0xFFFFFFFFUL;
+        p += 8;
+        n -= 8;
     }
-    return ~c;
+    while (n--) {
+        c = crc32LocalTable[0][(c ^ *p++) & 0xFF] ^ (c >> 8);
+        c &= 0xFFFFFFFFUL;
+    }
+    return (~c) & 0xFFFFFFFFUL;
 }
 
 /* Directory CRC of a GCA3 block (same formula as gcac.exe). */

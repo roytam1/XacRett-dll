@@ -4610,6 +4610,75 @@ mutations finished with no crash, hang or odd return code.  Full VC6
 build 0 FAIL; VC4 and Win64 compile/link clean.  Do NOT track the large
 `gmud-*` archives.
 
+## Reference decoder speed sync (2026-12-21)
+
+Ported the decoder-side speed improvements from the refreshed reference projects in the
+workarea root (cabarc, dgca, gca, imp112, mscompress-expand, paq, pts-bsa, qunpack,
+UNUHARC, yz1).  No reference source was vendored; the optimizations were adapted to
+the existing clean-room provider units.  Encoder-only / ratio-only commits were not
+taken (cabarc mszip/lzx/quantum encoders, dgcpk, cgca, imp LZ/BWT encoders, mscompress
+compressors, paq qpack, bsn packer, qipack, UHARC pack06, yzenc).
+
+- cabarc: `CabLzx.cpp` gets the 12-bit Huffman prefix table with canonical slow
+  fallback, the fast match copy (`memcpy` / `memset` / period doubling) and the
+  zero-offset guard.  `CabQuantum.cpp` now uses the shared fast Quantum decoder and
+  fast copy; `QuantumCore.cpp` gained the byte-source fast API (local bit accumulator,
+  local arithmetic state, no per-bit callback).  CAB MSZIP keeps zlib.
+- dgca: `DgcDecode.cpp` inlines the range byte/renorm helpers, uses the branchy bsr32,
+  caches `pair`/`lit` pointers in the CM literal/match coders, uses `memset` for run
+  fills and hoists the literal loops in `DgcPretransformInverse`.  Packer-side LZ
+  suffix-array / stride changes were not applicable.
+- gca: `GcaSDK/` is synced to commit `089b675` (slicing CRC-32 in `gca_api`/`gca_arc`,
+  cached solid decode, local range state in `decodeNumB*`/`decodeLargeNum*`, the
+  default GCF2 fast loop, bulk `memset` runs and bulk keystream in `gca_crypt`).  The
+  local VC4 patches (manual `vector`/`string` copies instead of iterator-range
+  `assign`, and the named-string key build instead of `operator+`) were re-applied.
+- imp112: `ImpTool.h/.cpp` get the slicing-by-4 CRC table/`calc_crc`, the fast
+  `expand_lz` match copy (overlap-safe), `memmove` MTF / `memset` run fills in
+  `expand_bwt`, and the `memchr`-based E8 filter paths.  The reference `unit_cache`
+  refactor was not needed: this provider already keeps the current decoded
+  block/unit buffer across sequential entries.
+- mscompress-expand: `MsCompress.cpp` gained local buffered `MsIn`/`MsOut`, unbuffered
+  LZSS/stored paths replaced, reusable MSZIP buffers, the 11-bit KWAJ Huffman lookup
+  table and the KWAJ trailing-padding early stop.  KWAJ4 still uses zlib rather than
+  the reference `msinflate.c`.
+- paq: the shared `QuantumCore` fast API drives both `.Q` and CAB Quantum; `.Q`
+  (`QuantumDecode.cpp`) uses the linear `2*W` window with `memmove` slide, fast match
+  copy, unrolled 16-bit CRC and valid-class distance models.  The 2 MB distance-class
+  sentinel base is corrected (the forced 43rd class was the old table bug).  The
+  reference pair-wise model-count update is not applicable to our `QtmSym` struct
+  layout.
+- pts-bsa: `BsaCodec.cpp` has buffered bit readers and 10-bit fast Huffman tables for
+  method 7 and methods 2/3/5/6, bulk ring copies, the PPM flush/context/symbol loop
+  speedups; `BsaDecode.cpp` unrolls the byte-sum.  CRC stays zlib CRC-32.
+- qunpack: `QipDecode.cpp` now decodes straight into an output buffer with the 4096
+  byte zero history prefix, keeps the bit accumulator and symbol decode in one inline
+  loop, copies matches with `memcpy`, and keeps strict bounds guards.  The reference
+  slicing-by-8 CRC was not needed (the provider already uses zlib `crc32`).
+- UNUHARC: `uharc/UhaDec5.cpp` gets the two branchless masked-sum loops in
+  `d5_smcount` and the `d5_ppmdec` escape path; ALZ encoder prefetch changes were
+  not applicable.
+- yz1: our `yz32lib_v1.cpp` is the Free-Pascal lineage rather than the newer
+  yzdecode/yz32lib codec, so the equivalent hot paths were adapted: direct 5-byte
+  `RdPeek32`, no recomputation in `RdConsume(0)`, a fast `DecodeExtra` drive through
+  the existing 12-bit table with the 0x7F extension helper, and overlap-safe
+  `CopyLzMatch` for the LZ block copies.
+
+Verified old DLL vs new DLL byte-exact on 105 tracked fixture cases plus 695 extra
+reference-corpus archives (all `.gca`/`.dgc`/`.imp`/BSA/QIP/Quantum/YZ1/UHARC corpora
+including ALZ core-5), 400 truncated/flipped/random malformed-input cases without
+crash or hang, VC4 identical to VC6 on the 105 fixture cases, and Win64 identical on
+105 changed-format fixtures.  Full clean VC6 build: 312 inputs, 0 FAIL; VC4 and Win64
+compile/link clean.  Fresh state needed a rebuild of header dependents
+(`XacRett.cpp`, `OpenArchive/OpenImp.cpp`, `OpenArchive/OpenQuantum.cpp`,
+`QuantumTool.cpp`) after the `ImpTool.h` and `QuantumDecode.h` layout changes.
+
+VC6 timings old -> new (one run, same machine): CAB Windows11 x64 96 MB 2.270 ->
+1.937 s (2733 files, 1.17x); QIP enwik8 0.856 -> 0.625 s (1.37x); IMP semi8 0.046 ->
+0.036 s (1.29x); BSA PTSDOS.BSN 0.128 -> 0.092 s (1.39x); GCA t3 0.0145 -> 0.0133 s
+(1.10x); DGC v100e 0.106 -> 0.100 s; Quantum DOC.Q 0.037 -> 0.026 s (1.40x); YZ1 1 MB
+0.172 -> 0.050 s (3.45x); UHARC ALZ core-5 `alz_mm_all.uha` 0.239 -> 0.213 s (1.12x).
+
 ## Brotli file providers: .br, .tar.br, .cpio.br
 
 `ARCHIVETYPE_BR` 85 / `TBR` 86 / `CPIOBR` 87 (`BrotliDecode.h/.cpp`,

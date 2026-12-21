@@ -43,9 +43,14 @@ static unsigned long bsa_le32( const unsigned char* p )
 static unsigned long bsa_bytesum( const unsigned char* buf, unsigned long len )
 {
 	unsigned long s = 0;
-	unsigned long i;
-	for( i=0; i<len; i++ )
-		s += buf[i];
+	while( len >= 8 )
+	{
+		s += (unsigned long)buf[0] + buf[1] + buf[2] + buf[3] +
+			 buf[4] + buf[5] + buf[6] + buf[7];
+		buf += 8;
+		len -= 8;
+	}
+	while( len-- ) s += *buf++;
 	return s & 0xFFFFUL;
 }
 

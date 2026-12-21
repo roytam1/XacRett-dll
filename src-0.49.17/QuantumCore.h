@@ -44,6 +44,18 @@ typedef struct
 // A bit source: 0 or 1, or -1 when the input has run out.
 typedef int (*QtmGetBit)( void* ctx );
 
+// A faster bit source for the decoder hot loops: the provider hands back
+// one byte at a time (0..255), or -1 when the input has run out.  The
+// arithmetic decoder keeps a local bit accumulator instead of calling a
+// callback for every bit.
+typedef int (*QtmReadByteFn)( void* ctx );
+
+typedef struct
+{
+	unsigned long	bitbuf;		// unread bits in the low nbits bits
+	int				nbits;
+} QtmBitBuf;
+
 extern const unsigned char	QtmLengthBase[27];
 extern const unsigned char	QtmLengthExtra[27];
 extern const unsigned int	QtmPositionBase[42];
@@ -55,5 +67,13 @@ bool QtmArithInit( QtmArith* a, QtmGetBit getbit, void* ctx );
 // Decode one symbol; false only when the bit source runs out.
 bool QtmDecodeSymbol( QtmModel* m, QtmArith* a, QtmGetBit getbit,
 					  void* ctx, int* sym );
+
+// Fast decoder entry points: the bit reader is a byte source and the
+// arithmetic coder state is loaded into locals across the whole symbol.
+bool QtmReadBitsFast( QtmBitBuf* b, QtmReadByteFn read, void* ctx,
+					  int n, unsigned long* out );
+bool QtmArithInitFast( QtmArith* a, QtmBitBuf* b, QtmReadByteFn read, void* ctx );
+bool QtmDecodeSymbolFast( QtmModel* m, QtmArith* a, QtmBitBuf* b,
+						  QtmReadByteFn read, void* ctx, int* sym );
 
 #endif

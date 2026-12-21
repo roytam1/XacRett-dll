@@ -68,17 +68,16 @@ struct QuantumFile
 // Cabinet Quantum engine (QuantumCore.h); only the bit source and the
 // model sizes described above belong to this format.
 
-// The bit reader.  When the input is exhausted it serves zero bits and
+// The bit reader.  When the input is exhausted it serves zero bytes and
 // counts them, so that a truncated archive is detected instead of being
 // decoded into an endless output.
 struct QuantumBitIn
 {
 	FILE*			fp;
 	unsigned char	buf[8192];
-	int				len;		// the bytes in the buffer
-	int				idx;		// the current byte in the buffer
-	int				left;		// the unread bits in the current byte
-	unsigned long	nbits;		// the bits read so far
+	int				len;		// the valid bytes in the buffer
+	int				idx;		// the next byte in the buffer
+	QtmBitBuf		bits;		// the bit accumulator of the shared decoder
 	unsigned long	overrun;	// the padding bytes served past the end
 };
 
@@ -98,8 +97,8 @@ struct QuantumDec
 	QtmSym			litSyms[4][QUANTUM_MAXSYM+1];
 	QtmSym			ctxSyms[28];
 	QtmSym			distSyms[3][QTM_ENTRIES_MAX+1];
-	unsigned char*	win;			// the sliding window
-	unsigned long	winpos;
+	unsigned char*	win;			// the window (2 * winsize, linear)
+	unsigned long	winpos;			// write position in win, starts at winsize
 	unsigned long	winsize;
 };
 

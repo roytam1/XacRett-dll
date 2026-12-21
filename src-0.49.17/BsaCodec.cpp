@@ -33,39 +33,53 @@
 //==========================================================================//
 
 #define LZ_MAXBITS 20
+#define LZ_FASTBITS 10
+#define LZ_FASTSIZE (1 << LZ_FASTBITS)
 
 typedef struct
 {
 	const unsigned char*	data;
 	unsigned long			size;
-	unsigned long			bitpos;
+	unsigned long			next;		// next input byte to load
+	unsigned long			acc;		// pending bits, low nbits bits are valid
+	int						nbits;
+	unsigned long			bitpos;		// bits consumed (including past-EOF zeros)
 } LZBR;
+
+static void lz_br_fill( LZBR* br )
+{
+	while( br->nbits <= 24 )
+	{
+		unsigned long b = (br->next < br->size) ? br->data[br->next] : 0UL;
+		br->next++;
+		br->acc = (br->acc << 8) | b;
+		br->nbits += 8;
+	}
+}
 
 static unsigned long lz_getbit( LZBR* br )
 {
-	unsigned long byi = br->bitpos >> 3;
-	unsigned int bit;
-	if( byi >= br->size ) { br->bitpos++; return 0; }
-	bit = (br->data[byi] >> (7 - (br->bitpos & 7))) & 1;
+	if( br->nbits < 1 ) lz_br_fill( br );
+	br->nbits--;
 	br->bitpos++;
-	return bit;
+	return (br->acc >> br->nbits) & 1UL;
 }
 
 static unsigned long lz_read( LZBR* br, int n )
 {
-	unsigned long v = 0;
-	int i;
-	for( i=0; i<n; i++ )
-		v = (v << 1) | lz_getbit(br);
+	unsigned long v;
+	if( n <= 0 ) return 0;
+	if( br->nbits < n ) lz_br_fill( br );
+	br->nbits -= n;
+	br->bitpos += (unsigned long)n;
+	v = (br->acc >> br->nbits) & ((1UL << n) - 1UL);
 	return v;
 }
 
 static unsigned long lz_peek( LZBR* br, int n )
 {
-	unsigned long p = br->bitpos;
-	unsigned long v = lz_read(br, n);
-	br->bitpos = p;
-	return v;
+	if( br->nbits < n ) lz_br_fill( br );
+	return (br->acc >> (br->nbits - n)) & ((1UL << n) - 1UL);
 }
 
 // Canonical Huffman, MSB-first.  A "const" table decodes a fixed symbol
@@ -78,15 +92,16 @@ typedef struct
 	int	first[LZ_MAXBITS+1];
 	int	off[LZ_MAXBITS+1];
 	int	nsyms;
-	int	sym_len[LZ_MAXBITS*520];
-	int	sym_val[LZ_MAXBITS*520];
+	int	sym_val[510];
 	int	is_const;
 	int	const_sym;
+	unsigned short fast_sym[LZ_FASTSIZE];
+	unsigned char fast_len[LZ_FASTSIZE];
 } LZHT;
 
 static int lz_ht_build( LZHT* t, const int* lens, int n )
 {
-	int l, s, k, code, total;
+	int l, s, k, code, total, nextpos[LZ_MAXBITS+1];
 	memset( t, 0, sizeof(*t) );
 	t->maxlen = 0;
 	for( s=0; s<n; s++ )
@@ -101,26 +116,51 @@ static int lz_ht_build( LZHT* t, const int* lens, int n )
 	{
 		t->first[l] = code;
 		t->off[l] = total;
+		nextpos[l] = total;
 		code = (code + t->count[l]) << 1;
 		total += t->count[l];
 	}
-	k = 0;
-	for( l=1; l<=t->maxlen; l++ )
+	if( total == 0 ) return -1;
+	for( s=0; s<n; s++ )
 	{
-		for( s=0; s<n; s++ )
-		{
-			if( lens[s] == l )
-			{
-				t->sym_len[k] = l;
-				t->sym_val[k] = s;
-				k++;
-			}
-		}
+		l = lens[s];
+		if( l ) t->sym_val[nextpos[l]++] = s;
 	}
-	t->nsyms = k;
+	t->nsyms = total;
 	t->is_const = 0;
 	t->const_sym = 0;
-	return k ? 0 : -1;
+	// Fill an LZ_FASTBITS-bit lookup table for short codes.  Longer or
+	// invalid codes leave fast_len 0 and take the bit-by-bit path.
+	for( l=1; l<=t->maxlen && l<=LZ_FASTBITS; l++ )
+	{
+		int cnt = t->count[l];
+		int shift = LZ_FASTBITS - l;
+		unsigned long reps = 1UL << shift;
+		k = 0;
+		while( k < cnt )
+		{
+			unsigned long c = (unsigned long)(t->first[l] + k);
+			int sym = t->sym_val[t->off[l] + k];
+			unsigned long base, q;
+			if( c < (1UL << l) )
+			{
+				base = c << shift;
+				if( base + reps <= LZ_FASTSIZE )
+				{
+					for( q = base; q < base + reps; q++ )
+					{
+						if( !t->fast_len[q] )
+						{
+							t->fast_len[q] = (unsigned char)l;
+							t->fast_sym[q] = (unsigned short)sym;
+						}
+					}
+				}
+			}
+			k++;
+		}
+	}
+	return 0;
 }
 
 static void lz_ht_build_const( LZHT* t, int sym )
@@ -134,6 +174,16 @@ static int lz_ht_decode( LZBR* br, const LZHT* t )
 {
 	int l, code = 0, d;
 	if( t->is_const ) return t->const_sym;
+	{
+		unsigned int q = (unsigned int)lz_peek( br, LZ_FASTBITS );
+		unsigned int fl = t->fast_len[q];
+		if( fl )
+		{
+			br->nbits -= (int)fl;
+			br->bitpos += fl;
+			return (int)t->fast_sym[q];
+		}
+	}
 	for( l=1; l<=t->maxlen; l++ )
 	{
 		code = (code << 1) | (int)lz_getbit(br);
@@ -232,7 +282,8 @@ static int lz_read_litlens( LZBR* br, const LZHT* meta, int* lens, int* const_sy
 
 // 128 KiB sliding window, persistent across the entries of one archive
 // (the original's static window buffer is never cleared).
-#define LZ_RING_MASK 0x1FFFFUL
+#define LZ_RING_SIZE 131072UL
+#define LZ_RING_MASK (LZ_RING_SIZE - 1UL)
 static unsigned char lz_ring[131072];
 static unsigned long lz_wpos = 0;
 
@@ -249,6 +300,7 @@ unsigned char* BsaDecodeMethod7( const unsigned char* packed, unsigned long psiz
 
 	*produced = 0;
 	br.data = packed; br.size = psize; br.bitpos = 0;
+	br.next = 0; br.acc = 0; br.nbits = 0;
 	out = (unsigned char*)malloc( outsize ? outsize : 1 );
 	if( !out ) return 0;
 
@@ -284,7 +336,6 @@ unsigned char* BsaDecodeMethod7( const unsigned char* packed, unsigned long psiz
 				int len = s - 253;
 				int d = lz_ht_decode( &br, &dist );
 				unsigned long distance;
-				int j;
 				if( d < 0 ) { free(out); return 0; }
 				if( d <= 1 ) distance = (unsigned long)d + 1;
 				else
@@ -293,14 +344,56 @@ unsigned char* BsaDecodeMethod7( const unsigned char* packed, unsigned long psiz
 					unsigned long e = lz_read( &br, eb );
 					distance = (1UL << eb) + e + 1;
 				}
-				for( j=0; j<len; j++ )
 				{
-					unsigned char c;
+					unsigned long avail = outsize - opos;
+					unsigned long spos, dpos;
+					if( (unsigned long)len > avail ) len = (int)avail;
+					if( len > 0 )
+					{
+						spos = (lz_wpos - distance) & LZ_RING_MASK;
+						dpos = lz_wpos;
+						if( spos + (unsigned long)len <= LZ_RING_SIZE &&
+							dpos + (unsigned long)len <= LZ_RING_SIZE )
+						{
+							if( distance >= (unsigned long)len )
+							{
+								memcpy( lz_ring + dpos, lz_ring + spos,
+										(size_t)len );
+								memcpy( out + opos, lz_ring + dpos,
+										(size_t)len );
+							}
+							else
+							{
+								int j;
+								unsigned char *sp = lz_ring + spos;
+								unsigned char *dp = lz_ring + dpos;
+								unsigned char *op = out + opos;
+								for( j = 0; j < len; j++ )
+								{
+									unsigned char c = sp[j];
+									dp[j] = c;
+									op[j] = c;
+								}
+							}
+						}
+						else
+						{
+							int j;
+							for( j = 0; j < len; j++ )
+							{
+								unsigned char c =
+									lz_ring[(spos + (unsigned long)j) &
+											LZ_RING_MASK];
+								lz_ring[(dpos + (unsigned long)j) &
+										LZ_RING_MASK] = c;
+								out[opos + j] = c;
+							}
+						}
+						lz_wpos = (lz_wpos + (unsigned long)len) &
+								  LZ_RING_MASK;
+						opos += (unsigned long)len;
+					}
 					if( opos >= outsize ) goto done;
-					c = lz_ring[(lz_wpos - distance) & LZ_RING_MASK];
-					lz_ring[lz_wpos] = c;
-					lz_wpos = (lz_wpos + 1) & LZ_RING_MASK;
-					out[opos++] = c;
 				}
 			}
 		}
@@ -339,31 +432,54 @@ done:
 
 #define M23_MAXBITS 16
 #define M23_MAXSYM 510
+#define M23_FASTBITS 10
+#define M23_FASTSIZE (1 << M23_FASTBITS)
 
 typedef struct
 {
 	const unsigned char*	data;
 	unsigned long			size;
+	unsigned long			next;	// next input byte to load
+	unsigned long			acc;	// pending bits, low nbits bits are valid
+	int						nbits;
 	unsigned long			bitpos;
 	int						eof;	// sticky: set once input is over-read
 } M23BR;
 
+// Past the input, the original bit reader yields 1 bits; loading 0xFF
+// bytes reproduces that while eof tracks whether any bit was consumed
+// past the end.
+static void m23_br_fill( M23BR* br )
+{
+	while( br->nbits <= 24 )
+	{
+		unsigned long b = (br->next < br->size) ? br->data[br->next] : 0xFFUL;
+		br->next++;
+		br->acc = (br->acc << 8) | b;
+		br->nbits += 8;
+	}
+}
+
 static int m23_getbit( M23BR* br )
 {
-	unsigned long byi = br->bitpos >> 3;
 	int bit;
-	if( byi >= br->size ) { br->eof = 1; br->bitpos++; return 1; }
-	bit = (br->data[byi] >> (7 - (br->bitpos & 7))) & 1;
+	if( br->nbits < 1 ) m23_br_fill( br );
+	br->nbits--;
 	br->bitpos++;
+	bit = (int)((br->acc >> br->nbits) & 1UL);
+	if( ((br->bitpos - 1) >> 3) >= br->size ) br->eof = 1;
 	return bit;
 }
 
 static unsigned long m23_read( M23BR* br, int n )
 {
-	unsigned long v = 0;
-	int i;
-	for( i=0; i<n; i++ )
-		v = (v << 1) | (unsigned long)m23_getbit(br);
+	unsigned long v;
+	if( n <= 0 ) return 0;
+	if( br->nbits < n ) m23_br_fill( br );
+	br->nbits -= n;
+	br->bitpos += (unsigned long)n;
+	v = (br->acc >> br->nbits) & ((1UL << n) - 1UL);
+	if( ((br->bitpos - 1) >> 3) >= br->size ) br->eof = 1;
 	return v;
 }
 
@@ -376,8 +492,9 @@ typedef struct
 	int	nsyms;
 	int	is_const;
 	int	const_sym;
-	int	sym_len[M23_MAXSYM];
 	int	sym_val[M23_MAXSYM];
+	unsigned short fast_sym[M23_FASTSIZE];
+	unsigned char fast_len[M23_FASTSIZE];
 } M23HT;
 
 static void m23_ht_build_const( M23HT* t, int sym )
@@ -389,7 +506,7 @@ static void m23_ht_build_const( M23HT* t, int sym )
 
 static int m23_ht_build( M23HT* t, const int* lens, int n )
 {
-	int l, s, k, code, total;
+	int l, s, k, code, total, nextpos[M23_MAXBITS+1];
 	long kraft = 0;
 	memset( t, 0, sizeof(*t) );
 	t->maxlen = 0;
@@ -409,36 +526,77 @@ static int m23_ht_build( M23HT* t, const int* lens, int n )
 	{
 		t->first[l] = code;
 		t->off[l] = total;
+		nextpos[l] = total;
 		code = (code + t->count[l]) << 1;
 		total += t->count[l];
 	}
-	k = 0;
-	for( l=1; l<=t->maxlen; l++ )
+	for( s=0; s<n; s++ )
 	{
-		for( s=0; s<n; s++ )
-		{
-			if( lens[s] == l )
-			{
-				t->sym_len[k] = l;
-				t->sym_val[k] = s;
-				k++;
-			}
-		}
+		l = lens[s];
+		if( l ) t->sym_val[nextpos[l]++] = s;
 	}
-	t->nsyms = k;
+	t->nsyms = total;
 	t->is_const = 0;
 	t->const_sym = 0;
+	for( l=1; l<=t->maxlen && l<=M23_FASTBITS; l++ )
+	{
+		int cnt = t->count[l];
+		int shift = M23_FASTBITS - l;
+		unsigned long reps = 1UL << shift;
+		k = 0;
+		while( k < cnt )
+		{
+			unsigned long c = (unsigned long)(t->first[l] + k);
+			int sym = t->sym_val[t->off[l] + k];
+			unsigned long base, q;
+			if( c < (1UL << l) )
+			{
+				base = c << shift;
+				if( base + reps <= M23_FASTSIZE )
+				{
+					for( q = base; q < base + reps; q++ )
+					{
+						if( !t->fast_len[q] )
+						{
+							t->fast_len[q] = (unsigned char)l;
+							t->fast_sym[q] = (unsigned short)sym;
+						}
+					}
+				}
+			}
+			k++;
+		}
+	}
 	return 0;
 }
 
 static int m23_ht_decode( M23BR* br, const M23HT* t )
 {
 	int l, code = 0, d;
+	unsigned int q;
 	if( t->is_const ) return t->const_sym;
+	if( br->nbits < M23_FASTBITS ) m23_br_fill(br);
+	q = (unsigned int)((br->acc >> (br->nbits - M23_FASTBITS)) &
+					   (M23_FASTSIZE - 1));
+	l = (int)t->fast_len[q];
+	if( l )
+	{
+		if( ((br->bitpos + (unsigned long)l - 1) >> 3) >= br->size )
+		{
+			br->eof = 1;
+			return -1;
+		}
+		br->nbits -= l;
+		br->bitpos += (unsigned long)l;
+		return (int)t->fast_sym[q];
+	}
 	for( l=1; l<=t->maxlen; l++ )
 	{
-		code = (code << 1) | m23_getbit(br);
-		if( br->eof ) return -1;
+		if( br->nbits < 1 ) m23_br_fill(br);
+		br->nbits--;
+		br->bitpos++;
+		if( ((br->bitpos - 1) >> 3) >= br->size ) { br->eof = 1; return -1; }
+		code = (code << 1) | (int)((br->acc >> br->nbits) & 1UL);
 		d = code - t->first[l];
 		if( t->count[l] && d >= 0 && d < t->count[l] )
 			return t->sym_val[t->off[l] + d];
@@ -626,20 +784,38 @@ unsigned char* BsaDecodeMethod23( const unsigned char* packed, unsigned long psi
 
 	// input = packed stream + trailing archive bytes, like the original
 	// sees them (its bit reader runs past the packed end into file data)
-	inbuf = (unsigned char*)malloc( (psize + tsize) ? (psize + tsize) : 1 );
-	if( !inbuf ) { free(out); return 0; }
-	if( psize ) memcpy( inbuf, packed, psize );
-	if( tsize ) memcpy( inbuf + psize, trail, tsize );
+	if( tsize == 0 )
+	{
+		inbuf = 0;
+	}
+	else
+	{
+		inbuf = (unsigned char*)malloc( (psize + tsize) ? (psize + tsize) : 1 );
+		if( !inbuf ) { free(out); return 0; }
+		if( psize ) memcpy( inbuf, packed, psize );
+		if( tsize ) memcpy( inbuf + psize, trail, tsize );
+	}
 
 	memset( &m, 0, sizeof(m) );
-	m.br.data = inbuf;
-	m.br.size = psize + tsize;
+	if( inbuf )
+	{
+		m.br.data = inbuf;
+		m.br.size = psize + tsize;
+	}
+	else
+	{
+		m.br.data = packed;
+		m.br.size = psize;
+	}
 	m.br.bitpos = 0;
+	m.br.next = 0;
+	m.br.acc = 0;
+	m.br.nbits = 0;
 	m.br.eof = 0;
 	m.method = method;
 	m.blkcount = 1;
 
-	if( outsize == 0 ) { free(inbuf); return out; }
+	if( outsize == 0 ) { if( inbuf ) free(inbuf); return out; }
 
 	rhi = (outsize >> 16) + 1;
 	rlo = (unsigned int)(outsize & 0xFFFF);
@@ -690,19 +866,32 @@ unsigned char* BsaDecodeMethod23( const unsigned char* packed, unsigned long psi
 				{
 					unsigned char b = m23_ring[src];
 					m23_ring[m23_wpos] = b;
-					out[opos++] = b;
+					out[opos + (unsigned long)k] = b;
 					src = (src + 1) & 0xFFFF;
 					m23_wpos = (m23_wpos + 1) & 0xFFFF;
 				}
+				opos += (unsigned long)len;
 			}
 			else
 			{
-				for( k=0; k<len; k++ )
+				unsigned char *sp = m23_ring + src;
+				unsigned char *dp = m23_ring + m23_wpos;
+				unsigned char *op = out + opos;
+				if( base + 1 >= len )
 				{
-					unsigned char b = m23_ring[(src + k) & 0xFFFF];
-					m23_ring[(m23_wpos + (unsigned long)k) & 0xFFFF] = b;
-					out[opos++] = b;
+					memcpy( dp, sp, (size_t)len );
+					memcpy( op, dp, (size_t)len );
 				}
+				else
+				{
+					for( k=0; k<len; k++ )
+					{
+						unsigned char b = sp[k];
+						dp[k] = b;
+						op[k] = b;
+					}
+				}
+				opos += (unsigned long)len;
 				m23_wpos = (m23_wpos + (unsigned long)len) & 0xFFFF;
 			}
 			// 32-bit remaining -= len; done iff exactly zero
@@ -718,7 +907,7 @@ unsigned char* BsaDecodeMethod23( const unsigned char* packed, unsigned long psi
 
 done:
 	*produced = opos;
-	free(inbuf);
+	if( inbuf ) free(inbuf);
 	return out;
 }
 
@@ -805,31 +994,37 @@ static unsigned long  ppm_o_cap, ppm_o_len;
 static int ppm_o_text;
 static int ppm_o_fail;
 
-static void ppm_o_put( unsigned char c )
-{
-	if( ppm_o_len >= ppm_o_cap ) { ppm_o_fail = 1; return; }
-	ppm_o_base[ppm_o_len++] = c;
-}
-
 static unsigned char ppm_stageB[1024];
 static int ppm_stageP;
 
 static void ppm_o_flush( const unsigned char* src, int n )
 {
-	int i;
-	if( ppm_o_text )
+	int i, nl = 0;
+	unsigned char* d;
+	if( ppm_o_fail ) return;
+	if( ppm_o_len + (unsigned long)n > ppm_o_cap ) { ppm_o_fail = 1; return; }
+	if( !ppm_o_text )
 	{
-		// a "text" member stores LF and the original writes CR LF
-		for( i=0; i<n; i++ )
-		{
-			if( src[i] == 10 ) ppm_o_put( 13 );
-			ppm_o_put( src[i] );
-		}
+		memcpy( ppm_o_base + ppm_o_len, src, (size_t)n );
+		ppm_o_len += (unsigned long)n;
+		return;
 	}
-	else
+	// a "text" member stores LF and the original writes CR LF
+	for( i=0; i<n; i++ )
+		if( src[i] == 10 ) nl++;
+	if( ppm_o_len + (unsigned long)n + (unsigned long)nl > ppm_o_cap )
 	{
-		for( i=0; i<n; i++ ) ppm_o_put( src[i] );
+		ppm_o_fail = 1;
+		return;
 	}
+	d = ppm_o_base + ppm_o_len;
+	for( i=0; i<n; i++ )
+	{
+		unsigned char c = src[i];
+		if( c == 10 ) *d++ = 13;
+		*d++ = c;
+	}
+	ppm_o_len += (unsigned long)(n + nl);
 }
 
 // ---- bit input (sub_404710 / sub_404DA0) ----
@@ -960,15 +1155,18 @@ static int ppm_ctx_find( void )
 		{
 			for(;;)
 			{
-				if( (int)nOrd[v1] != v0 ) goto nxt;
-				if( v0 == 0 ) { oC4 = 0; return v1; }
+				if( (int)nOrd[v1] == v0 )
 				{
-					int k;
-					for( k=0; k<v0; k++ )
-						if( hist[k] != nCtx[5 * v1 + k] ) break;
-					if( k == v0 ) { oC4 = v0; return v1; }
+					int off, ok;
+					if( v0 == 0 ) { oC4 = 0; return v1; }
+					off = 5 * v1;
+					ok = (nCtx[off] == hist[0]);
+					if( ok && v0 > 1 ) ok = (nCtx[off + 1] == hist[1]);
+					if( ok && v0 > 2 ) ok = (nCtx[off + 2] == hist[2]);
+					if( ok && v0 > 3 ) ok = (nCtx[off + 3] == hist[3]);
+					if( ok && v0 > 4 ) ok = (nCtx[off + 4] == hist[4]);
+					if( ok ) { oC4 = v0; return v1; }
 				}
-nxt:
 				v1 = hNext[v1];
 				if( v1 == -1 ) break;
 			}
@@ -1056,39 +1254,41 @@ static int ppm_decode_sym( int a1 )
 		t16 = (unsigned short)thr;
 		v9 = v31;
 		v13 = 0;
+		v14 = 0;
 		if( v31 != -1 )
 		{
 			for(;;)
 			{
+				int nf = nFreq[v9];
 				if( !xFlag[nSym[v9]] )
 				{
-					if( (unsigned)(v13 + nFreq[v9]) > (unsigned)t16 ) break;
-					v13 += nFreq[v9];
+					if( (unsigned)(v13 + nf) > (unsigned)t16 )
+					{
+						v14 = nf;
+						break;
+					}
+					v13 += nf;
 				}
 				v9 = nChild[v9];
 				if( v9 == -1 ) break;
 			}
 		}
-		v14 = nFreq[v9];
 		if( v9 == -1 || !v14 ) goto escape;
 		ppm_rc_decode( (unsigned)v13, (unsigned)(v13 + v14), total30 );
 		{
 			int v16 = lvlIdx;
 			int v17 = escAcc + 1;
+			int v24;
 			ctxN[v16 + 1] = v9;
 			ctxF[v16] = v31;
 			lvlIdx = v16 + 1;
+			escAcc = v17;
+			for( v24 = v27; v24 != -1; v24 = nChild[v24] )
 			{
-				int v24 = v27, v25;
-				escAcc = v17;
-				while( v24 != -1 )
-				{
-					v25 = nFreq[v24];
-					if( v25 > 1 ) nFreq[v24] = v25 >> 1;
-					v24 = nChild[v24];
-				}
-				return (int)nSym[v9];
+				int v25 = nFreq[v24];
+				if( v25 > 1 ) nFreq[v24] = v25 >> 1;
 			}
+			return (int)nSym[v9];
 		}
 	}
 	else
@@ -1105,40 +1305,42 @@ static int ppm_decode_sym( int a1 )
 		t16 = (unsigned short)thr;
 		v9 = v31;
 		v12 = 0;
+		v14 = 0;
 		if( v31 != -1 )
 		{
 			for(;;)
 			{
+				int nf = nFreq[v9];
 				if( !xFlag[nSym[v9]] )
 				{
-					if( (((unsigned)(v12 + nFreq[v9])) << v28) > (unsigned)t16 ) break;
-					v12 += nFreq[v9];
+					if( (((unsigned)(v12 + nf)) << v28) > (unsigned)t16 )
+					{
+						v14 = (int)((unsigned)nf << v28);
+						break;
+					}
+					v12 += nf;
 				}
 				v9 = nChild[v9];
 				if( v9 == -1 ) break;
 			}
 		}
 		v13 = v12 << v28;
-		v14 = (int)((unsigned)nFreq[v9] << v28);
 		if( v9 == -1 || !v14 ) goto escape;
 		ppm_rc_decode( (unsigned)v13, (unsigned)(v13 + v14), total30 );
 		{
 			int v16 = lvlIdx;
 			int v17 = escAcc + 1;
+			int v24;
 			ctxN[v16 + 1] = v9;
 			ctxF[v16] = v31;
 			lvlIdx = v16 + 1;
+			escAcc = v17;
+			for( v24 = v27; v24 != -1; v24 = nChild[v24] )
 			{
-				int v24 = v27, v25;
-				escAcc = v17;
-				while( v24 != -1 )
-				{
-					v25 = nFreq[v24];
-					if( v25 > 1 ) nFreq[v24] = v25 >> 1;
-					v24 = nChild[v24];
-				}
-				return (int)nSym[v9];
+				int v25 = nFreq[v24];
+				if( v25 > 1 ) nFreq[v24] = v25 >> 1;
 			}
+			return (int)nSym[v9];
 		}
 	}
 escape:
@@ -1149,14 +1351,16 @@ escape:
 		v21 = xCount;
 		for(;;)
 		{
+			int nc;
 			v22 = (int)nSym[v20];
 			if( !xFlag[v22] )
 			{
 				xList[v21++] = (unsigned char)v22;
 				xFlag[v22] = 1;
 			}
-			if( nChild[v20] == -1 ) break;
-			v20 = nChild[v20];
+			nc = nChild[v20];
+			if( nc == -1 ) break;
+			v20 = nc;
 		}
 		xCount = v21;
 		ctxN[v23 + 1] = v20;
@@ -1164,12 +1368,11 @@ escape:
 		lvlIdx = v23 + 1;
 		escAcc = 0;
 		{
-			int v24 = v27, v25;
-			while( v24 != -1 )
+			int v24;
+			for( v24 = v27; v24 != -1; v24 = nChild[v24] )
 			{
-				v25 = nFreq[v24];
+				int v25 = nFreq[v24];
 				if( v25 > 1 ) nFreq[v24] = v25 >> 1;
-				v24 = nChild[v24];
 			}
 			return 256;
 		}

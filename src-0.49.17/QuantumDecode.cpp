@@ -27,7 +27,8 @@
 static unsigned quantum_pos_base( int n )
 {
 	if( n < 42 ) return QtmPositionBase[n];
-	return QtmPositionBase[41] + (unsigned)(n - 41);
+	// the 42nd class is the sentinel at 2 MiB (the last real class ends there)
+	return QtmPositionBase[41] + (1UL << 19) + (unsigned)(n - 42);
 }
 
 static int quantum_pos_bits( int n )
@@ -46,79 +47,101 @@ static int quantum_nclasses( unsigned limit )
 
 //==========================================================================//
 // The bit reader
+//
+// Bytes are handed to the shared fast decoder only when its bit buffer
+// needs more; once the input is exhausted zero bytes are served and
+// counted in overrun.
 
-static int quantum_bit( QuantumBitIn* b )
+static int quantum_read_byte( void* ctx )
 {
-	int bit;
+	QuantumBitIn* b = (QuantumBitIn*)ctx;
 
-	if( b->left == 0 )
+	if( b->idx >= b->len )
 	{
-		b->idx++;
-		if( b->idx >= b->len )
+		b->len = (int)fread( b->buf, 1, sizeof(b->buf), b->fp );
+		b->idx = 0;
+		if( b->len <= 0 )
 		{
-			b->len = (int)fread( b->buf, 1, sizeof(b->buf), b->fp );
-			b->idx = 0;
-			if( b->len <= 0 )
-			{
-				b->len = 0;
-				b->idx = 0;
-				b->left = 8;
-				b->overrun++;		// one padding byte
-				return 0;
-			}
+			b->len = 0;
+			b->overrun++;		// one padding byte
+			return 0;
 		}
-		b->left = 8;
 	}
-	bit = (b->buf[b->idx] >> 7) & 1;
-	b->buf[b->idx] = (unsigned char)(b->buf[b->idx] << 1);
-	b->left--;
-	b->nbits++;
-	return bit;
-}
-
-static unsigned quantum_bits( QuantumBitIn* b, int n )
-{
-	unsigned v = 0;
-	int i;
-
-	for( i=0; i<n; i++ )
-		v = (v << 1) | (unsigned)quantum_bit(b);
-	return v;
-}
-
-static int quantum_byte( QuantumBitIn* b )
-{
-	return (int)quantum_bits( b, 8 );
-}
-
-//==========================================================================//
-// The bit source of the shared arithmetic decoder
-
-static int quantum_getbit( void* ctx )
-{
-	return quantum_bit( (QuantumBitIn*)ctx );
+	return (int)b->buf[b->idx++];
 }
 
 //==========================================================================//
 // The CRC of a member
 //
 // It is not a CRC-32: the byte is XORed into the 16 bit register and the
-// register is shifted left, the bit that falls out is fed back in.
+// register is shifted left, the bit that falls out is fed back in.  Eight
+// bytes can be combined into one rotate-by-8 and a linear combination of
+// the input bytes.
 
-static unsigned quantum_crc16( unsigned crc, unsigned char b )
+static unsigned quantum_crc16_update( unsigned crc, const unsigned char* p,
+									  unsigned long n )
 {
-	crc ^= b;
-	crc = (crc & 0x8000) ? (((crc << 1) | 1) & 0xFFFF) : ((crc << 1) & 0xFFFF);
+	while( n >= 8 )
+	{
+		crc = ((crc << 8) | (crc >> 8)) & 0xFFFFu;
+		crc ^= ((unsigned)p[0] << 8) ^ ((unsigned)p[1] << 7) ^
+			   ((unsigned)p[2] << 6) ^ ((unsigned)p[3] << 5) ^
+			   ((unsigned)p[4] << 4) ^ ((unsigned)p[5] << 3) ^
+			   ((unsigned)p[6] << 2) ^ ((unsigned)p[7] << 1);
+		p += 8;
+		n -= 8;
+	}
+	while( n-- > 0 )
+	{
+		crc ^= *p++;
+		crc = ((crc << 1) | (crc >> 15)) & 0xFFFFu;
+	}
 	return crc;
 }
 
 //==========================================================================//
 // The window
 
-static void quantum_win_put( QuantumDec* d, unsigned char b )
+// Copy a match into the linear window.  The history is at least winsize
+// bytes behind the write position, so src is always inside the allocation.
+static bool quantum_copy_match( QuantumDec* d, unsigned long dist,
+								unsigned long len )
 {
-	d->win[ d->winpos & (d->winsize-1) ] = b;
-	d->winpos++;
+	unsigned char* dst;
+	unsigned char* src;
+	unsigned long done, n;
+
+	if( dist == 0 || dist > d->winsize ) return false;
+	if( d->winpos + len > d->winsize * 2 ) return false;
+	dst = d->win + d->winpos;
+	src = dst - dist;
+	if( len <= 16 )
+	{
+		for( done=0; done<len; done++ )
+			dst[done] = src[done];
+	}
+	else if( len <= dist )
+	{
+		memcpy( dst, src, (size_t)len );
+	}
+	else if( dist == 1 )
+	{
+		memset( dst, src[0], (size_t)len );
+	}
+	else
+	{
+		memcpy( dst, src, (size_t)dist );
+		done = dist;
+		while( done < len )
+		{
+			n = len - done;
+			if( n > done ) n = done;
+			memcpy( dst + done, dst, (size_t)n );
+			done += n;
+		}
+	}
+	d->winpos += len;
+	return true;
 }
 
 //==========================================================================//
@@ -278,28 +301,35 @@ bool QuantumOpen( const char* fname, QuantumArchive* arc )
 	memset( arc->dec, 0, sizeof(QuantumDec) );
 
 	arc->dec->in.fp = fp;
-	arc->dec->in.idx = -1;
+	arc->dec->in.len = 0;
+	arc->dec->in.idx = 0;
+	arc->dec->in.bits.bitbuf = 0;
+	arc->dec->in.bits.nbits = 0;
+	arc->dec->in.overrun = 0;
 	arc->dec->winsize = arc->window;
-	arc->dec->winpos = 0;
-	arc->dec->win = (unsigned char*)malloc( arc->window );
+	arc->dec->winpos = arc->window;
+	arc->dec->win = (unsigned char*)malloc( arc->window * 2 );
 	if( !arc->dec->win ) goto fail;
-	memset( arc->dec->win, 0, arc->window );
+	memset( arc->dec->win, 0, arc->window * 2 );
 
 	QtmInitModel( &arc->dec->token, arc->dec->tokenSyms, 0, 7, 7 );
 	for( i=0; i<4; i++ )
 		QtmInitModel( &arc->dec->literal[i], arc->dec->litSyms[i], 64*i, 64, 64 );
 	QtmInitModel( &arc->dec->ctx, arc->dec->ctxSyms, 0, 27, 27 );
-	QtmInitModel( &arc->dec->dist_full, arc->dec->distSyms[0], 0, QTM_ENTRIES_MAX,
-				  quantum_nclasses((unsigned)arc->window) );
-	QtmInitModel( &arc->dec->dist_4k, arc->dec->distSyms[1], 0, QTM_ENTRIES_MAX,
-				  quantum_nclasses((unsigned)((arc->window < 0x1000UL) ? arc->window : 0x1000UL)) );
-	QtmInitModel( &arc->dec->dist_256k, arc->dec->distSyms[2], 0, QTM_ENTRIES_MAX,
-				  quantum_nclasses((unsigned)((arc->window < 0x40000UL) ? arc->window : 0x40000UL)) );
+	{
+		int nf = quantum_nclasses((unsigned)arc->window);
+		int n4 = quantum_nclasses((unsigned)((arc->window < 0x1000UL) ? arc->window : 0x1000UL));
+		int n256 = quantum_nclasses((unsigned)((arc->window < 0x40000UL) ? arc->window : 0x40000UL));
+		QtmInitModel( &arc->dec->dist_full, arc->dec->distSyms[0], 0, nf, nf );
+		QtmInitModel( &arc->dec->dist_4k, arc->dec->distSyms[1], 0, n4, n4 );
+		QtmInitModel( &arc->dec->dist_256k, arc->dec->distSyms[2], 0, n256, n256 );
+	}
 
 	// the coder is initialised once for the whole archive
 	if( fseek( fp, (long)arc->dataoff, SEEK_SET ) != 0 )
 		goto fail;
-	if( !QtmArithInit( &arc->dec->arith, quantum_getbit, &arc->dec->in ) )
+	if( !QtmArithInitFast( &arc->dec->arith, &arc->dec->in.bits,
+						   quantum_read_byte, &arc->dec->in ) )
 		goto fail;
 
 	return true;
@@ -334,8 +364,10 @@ bool QuantumDecodeMember( QuantumArchive* arc, int index, const char* outpath )
 	FILE* out = NULL;
 	unsigned long remaining;
 	unsigned long produced = 0;
+	unsigned long outmark;
 	unsigned crc = 0;
-	unsigned stored;
+	unsigned stored = 0;
+	unsigned long stored16 = 0;
 	bool ok = true;
 
 	if( !arc || !arc->dec ) return false;
@@ -352,9 +384,12 @@ bool QuantumDecodeMember( QuantumArchive* arc, int index, const char* outpath )
 		if( !out ) return false;
 	}
 
+	outmark = d->winpos;
+
 	while( remaining > 0 )
 	{
-		int tok, k, sym;
+		int tok, sym;
+		unsigned long raw, len, dist;
 
 		if( d->in.overrun > QUANTUM_MAXPAD )
 		{
@@ -363,7 +398,29 @@ bool QuantumDecodeMember( QuantumArchive* arc, int index, const char* outpath )
 			ok = false;
 			break;
 		}
-		if( !QtmDecodeSymbol( &d->token, &d->arith, quantum_getbit, &d->in, &tok ) )
+		if( d->winpos >= d->winsize * 2 - 300 )
+		{
+			// flush the pending output of this member, then slide the
+			// linear window back to its initial position
+			if( d->winpos > outmark )
+			{
+				unsigned long n = d->winpos - outmark;
+				crc = quantum_crc16_update( crc, d->win + outmark, n );
+				if( out && fwrite( d->win + outmark, 1, (size_t)n, out ) != n )
+				{
+					ok = false;
+					break;
+				}
+				outmark = d->winpos;
+			}
+			memmove( d->win, d->win + d->winpos - d->winsize,
+					 (size_t)d->winsize );
+			d->winpos = d->winsize;
+			outmark = d->winpos;
+		}
+
+		if( !QtmDecodeSymbolFast( &d->token, &d->arith, &d->in.bits,
+								  quantum_read_byte, &d->in, &tok ) )
 		{
 			ok = false;
 			break;
@@ -372,101 +429,90 @@ bool QuantumDecodeMember( QuantumArchive* arc, int index, const char* outpath )
 		{
 			// a literal: the token is the group of the byte
 			unsigned char b;
-			if( !QtmDecodeSymbol( &d->literal[tok], &d->arith,
-								  quantum_getbit, &d->in, &sym ) )
+			if( !QtmDecodeSymbolFast( &d->literal[tok], &d->arith,
+									  &d->in.bits, quantum_read_byte,
+									  &d->in, &sym ) )
 			{
 				ok = false;
 				break;
 			}
 			b = (unsigned char)sym;
-			quantum_win_put( d, b );
+			d->win[d->winpos++] = b;
 			produced++;
 			remaining--;
-			if( out ) fputc( b, out );
-			crc = quantum_crc16( crc, b );
 		}
-		else if( tok == 4 )
+		else if( tok == 4 || tok == 5 )
 		{
-			// a match of 3 bytes, its distance is coded with the model
-			// of the distances below 4 K
-			unsigned cls, raw;
-			unsigned long dist;
-			if( !QtmDecodeSymbol( &d->dist_4k, &d->arith,
-								  quantum_getbit, &d->in, &sym ) )
+			// a match of 3 or 4 bytes, its distance is coded with the
+			// model of the distances below 4 K or 256 K
+			if( tok == 4 )
+			{
+				if( !QtmDecodeSymbolFast( &d->dist_4k, &d->arith,
+										  &d->in.bits, quantum_read_byte,
+										  &d->in, &sym ) )
+				{
+					ok = false;
+					break;
+				}
+				len = 3;
+			}
+			else
+			{
+				if( !QtmDecodeSymbolFast( &d->dist_256k, &d->arith,
+										  &d->in.bits, quantum_read_byte,
+										  &d->in, &sym ) )
+				{
+					ok = false;
+					break;
+				}
+				len = 4;
+			}
+			if( !QtmReadBitsFast( &d->in.bits, quantum_read_byte, &d->in,
+								  quantum_pos_bits( sym ), &raw ) )
 			{
 				ok = false;
 				break;
 			}
-			cls = (unsigned)sym;
-			raw = quantum_bits( &d->in, quantum_pos_bits((int)cls) );
-			dist = quantum_pos_base((int)cls) + raw + 1;
-			for( k=0; k<3; k++ )
-			{
-				unsigned char b = d->win[ (d->winpos - dist) & (d->winsize-1) ];
-				quantum_win_put( d, b );
-				produced++;
-				if( out ) fputc( b, out );
-				crc = quantum_crc16( crc, b );
-			}
-			remaining -= 3;
-		}
-		else if( tok == 5 )
-		{
-			// a match of 4 bytes, its distance is coded with the model
-			// of the distances below 256 K
-			unsigned cls, raw;
-			unsigned long dist;
-			if( !QtmDecodeSymbol( &d->dist_256k, &d->arith,
-								  quantum_getbit, &d->in, &sym ) )
-			{
-				ok = false;
-				break;
-			}
-			cls = (unsigned)sym;
-			raw = quantum_bits( &d->in, quantum_pos_bits((int)cls) );
-			dist = quantum_pos_base((int)cls) + raw + 1;
-			for( k=0; k<4; k++ )
-			{
-				unsigned char b = d->win[ (d->winpos - dist) & (d->winsize-1) ];
-				quantum_win_put( d, b );
-				produced++;
-				if( out ) fputc( b, out );
-				crc = quantum_crc16( crc, b );
-			}
-			remaining -= 4;
+			dist = quantum_pos_base( sym ) + raw + 1;
+			if( len > remaining ) { ok = false; break; }
+			if( !quantum_copy_match( d, dist, len ) ) { ok = false; break; }
+			produced += len;
+			remaining -= len;
 		}
 		else
 		{
 			// a match of 5 to 259 bytes
 			int ctxcls;
-			unsigned raw, cls;
-			unsigned long len, dist;
-			if( !QtmDecodeSymbol( &d->ctx, &d->arith,
-								  quantum_getbit, &d->in, &ctxcls ) )
+			if( !QtmDecodeSymbolFast( &d->ctx, &d->arith, &d->in.bits,
+									  quantum_read_byte, &d->in, &ctxcls ) )
 			{
 				ok = false;
 				break;
 			}
 			// the raw length bits come out before the distance symbol
-			raw = quantum_bits( &d->in, QtmLengthExtra[ctxcls] );
-			len = QtmLengthBase[ctxcls] + raw + 5;
-			if( !QtmDecodeSymbol( &d->dist_full, &d->arith,
-								  quantum_getbit, &d->in, &sym ) )
+			if( !QtmReadBitsFast( &d->in.bits, quantum_read_byte, &d->in,
+								  QtmLengthExtra[ctxcls], &raw ) )
 			{
 				ok = false;
 				break;
 			}
-			cls = (unsigned)sym;
-			raw = quantum_bits( &d->in, quantum_pos_bits((int)cls) );
-			dist = quantum_pos_base((int)cls) + raw + 1;
-			for( k=0; k<(int)len; k++ )
+			len = QtmLengthBase[ctxcls] + raw + 5;
+			if( !QtmDecodeSymbolFast( &d->dist_full, &d->arith, &d->in.bits,
+									  quantum_read_byte, &d->in, &sym ) )
 			{
-				unsigned char b = d->win[ (d->winpos - dist) & (d->winsize-1) ];
-				quantum_win_put( d, b );
-				produced++;
-				if( out ) fputc( b, out );
-				crc = quantum_crc16( crc, b );
+				ok = false;
+				break;
 			}
+			if( !QtmReadBitsFast( &d->in.bits, quantum_read_byte, &d->in,
+								  quantum_pos_bits( sym ), &raw ) )
+			{
+				ok = false;
+				break;
+			}
+			dist = quantum_pos_base( sym ) + raw + 1;
+			if( len > remaining ) { ok = false; break; }
+			if( !quantum_copy_match( d, dist, len ) ) { ok = false; break; }
+			produced += len;
 			remaining -= len;
 		}
 		if( remaining > f->size )
@@ -477,7 +523,18 @@ bool QuantumDecodeMember( QuantumArchive* arc, int index, const char* outpath )
 		}
 	}
 
-	stored = quantum_bits( &d->in, 16 );
+	// flush the rest of the output
+	if( ok && d->winpos > outmark )
+	{
+		unsigned long n = d->winpos - outmark;
+		crc = quantum_crc16_update( crc, d->win + outmark, n );
+		if( out && fwrite( d->win + outmark, 1, (size_t)n, out ) != n )
+			ok = false;
+	}
+
+	if( !QtmReadBitsFast( &d->in.bits, quantum_read_byte, &d->in, 16, &stored16 ) )
+		ok = false;
+	stored = (unsigned)stored16;
 	if( out )
 	{
 		if( fclose( out ) != 0 ) ok = false;

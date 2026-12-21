@@ -70,7 +70,16 @@ public:
 		{
 			crc = i;
 			for( c=8;c;c-- )crc = crc&1 ? 0xEDB88320L^(crc>>1) : (crc>>1);
-			crctbl[i]=crc;
+			crctbl[0][i]=crc;
+		}
+		for( unsigned long j=0,k; j!=256; j++ )
+		{
+			unsigned long crc = crctbl[0][j];
+			for( k=1; k<4; k++ )
+			{
+				crc = (crc>>8) ^ crctbl[0][crc&0xff];
+				crctbl[k][j]=crc;
+			}
 		}
 	}
 
@@ -138,9 +147,20 @@ public:
 	unsigned char g_exlast,g_exprev,g_exerror,g_e8buf[8];
 	int g_e8t;
 
-	unsigned long crctbl[256];
+	unsigned long crctbl[4][256];
 	unsigned long calc_crc(const unsigned char *p,unsigned long n,unsigned long crc)
-	{for( unsigned long i=0; i!=n; i++ )crc=crctbl[(crc^p[i])&0xff]^(crc>>8);return crc;}
+	{
+		while( n>=4 )
+		{
+			unsigned long c = crc ^ ((unsigned long)p[0] | ((unsigned long)p[1]<<8)
+									| ((unsigned long)p[2]<<16) | ((unsigned long)p[3]<<24));
+			crc = crctbl[3][c&0xff] ^ crctbl[2][(c>>8)&0xff] ^
+				  crctbl[1][(c>>16)&0xff] ^ crctbl[0][(c>>24)&0xff];
+			p += 4; n -= 4;
+		}
+		while( n-- ) crc=crctbl[0][(crc^p[0])&0xff]^(crc>>8), p++;
+		return crc;
+	}
 };
 
 #endif

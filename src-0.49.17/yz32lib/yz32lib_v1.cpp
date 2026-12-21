@@ -29,16 +29,28 @@ struct BitReader {
 
 static unsigned long RdPeek32(BitReader* r, long bitPos)
 {
-	unsigned long v = 0;
-	for (int i = 0; i < 32; i++) {
-		long p = bitPos + i;
-		unsigned long bit = 0;
-		long idx = p >> 3;
-		if (idx < r->dataLen)
-			bit = (r->data[(unsigned long)idx] >> (7 - (p & 7))) & 1u;
-		v = (v << 1) | bit;
+	long bytePos = bitPos >> 3;
+	int bitOff = (int)(bitPos & 7);
+	unsigned __int64 w = 0;
+	if (bytePos >= 0 && bytePos + 4 < r->dataLen) {
+		const unsigned char* p = r->data + bytePos;
+		w = ((unsigned __int64)p[0] << 32) |
+			((unsigned __int64)p[1] << 24) |
+			((unsigned __int64)p[2] << 16) |
+			((unsigned __int64)p[3] << 8) |
+			(unsigned __int64)p[4];
+	} else {
+		int i;
+		for (i = 0; i < 5; i++) {
+			long idx = bytePos + i;
+			unsigned long b = 0;
+			if (idx >= 0 && idx < r->dataLen)
+				b = r->data[(unsigned long)idx];
+			w = (w << 8) | b;
+		}
 	}
-	return v;
+	w = ((w << bitOff) >> 8) & 0xFFFFFFFFUL;
+	return (unsigned long)w;
 }
 
 // Returns 0 on success, -1 on prime error.
@@ -48,10 +60,11 @@ static int RdConsume(BitReader* r, int n, unsigned long* out)
 		if (n != 32) return -1;
 		r->primed = 1;
 		r->bitPos = 0;
-	} else {
+		r->lookAhead = RdPeek32(r, 0);
+	} else if (n != 0) {
 		r->bitPos += n;
+		r->lookAhead = RdPeek32(r, r->bitPos);
 	}
-	r->lookAhead = RdPeek32(r, r->bitPos);
 	*out = r->lookAhead;
 	return 0;
 }
@@ -209,28 +222,48 @@ static int DecodeMainSym(BitReader* r, const HuffTable* h, unsigned short* out)
 }
 
 // Returns 0 on success, -1 on failure.
+static int DecodeExtra7F(BitReader* r, long* out)
+{
+	unsigned long a;
+	long nn;
+	if (RdConsume(r, 0, &a)) return -1;
+	nn = (long)(a >> 27) + 1;
+	if (RdConsume(r, 5, &a)) return -1;
+	if (RdConsume(r, 0, &a)) return -1;
+	*out = (long)(a >> (32 - nn));
+	if (RdConsume(r, (int)nn, &a)) return -1;
+	return 0;
+}
+
 static int DecodeExtra(BitReader* r, const HuffTable* h, long* out)
 {
 	unsigned long a;
+	unsigned short b;
+	int idx;
 	if (RdConsume(r, 0, &a)) return -1;
+	idx = h->lookup12[(a >> 20) & 0xFFF];
+	if (idx >= 0 && idx < h->count) {
+		b = h->nodes[idx].bits;
+		if (b > 0 && b <= 12 &&
+			(a >> (32 - b)) == (h->nodes[idx].code >> (32 - b))) {
+			int sym = h->nodes[idx].symbol;
+			if (RdConsume(r, b, &a)) return -1;
+			if (sym != 0x7F) { *out = sym; return 0; }
+			return DecodeExtra7F(r, out);
+		}
+	}
 	for (long i = 0; i <= 0x7E; i++) {
-		unsigned short b = h->bits[i];
+		b = h->bits[i];
 		if (b != 0 && (a >> (32 - b)) == (h->codes[i] >> (32 - b))) {
 			if (RdConsume(r, b, &a)) return -1;
 			*out = i;
 			return 0;
 		}
 	}
-	unsigned short b = h->bits[0x7F];
+	b = h->bits[0x7F];
 	if (b == 0 || (a >> (32 - b)) != (h->codes[0x7F] >> (32 - b))) return -1;
 	if (RdConsume(r, b, &a)) return -1;
-	if (RdConsume(r, 0, &a)) return -1;
-	long nn = (long)(a >> 27) + 1;
-	if (RdConsume(r, 5, &a)) return -1;
-	if (RdConsume(r, 0, &a)) return -1;
-	*out = (long)(a >> (32 - nn));
-	if (RdConsume(r, (int)nn, &a)) return -1;
-	return 0;
+	return DecodeExtra7F(r, out);
 }
 
 static int ReadTables(BitReader* r, HuffTable* mainT, HuffTable* extraT)
@@ -258,6 +291,38 @@ static int ReadTables(BitReader* r, HuffTable* mainT, HuffTable* extraT)
 	delete [] mraw; delete [] eraw;
 	if (rc) { HuffFree(mainT); HuffFree(extraT); return -1; }
 	return 0;
+}
+
+static void CopyLzMatch(unsigned char* blk, long dst, long src, long len,
+                                long blockSize)
+{
+	if (len <= 0) return;
+	if (src >= dst) {
+		memmove(blk + dst, blk + src, (size_t)len);
+		return;
+	}
+	if (src + len > blockSize) {
+		long k;
+		for (k = 0; k < len; k++) blk[dst + k] = blk[src + k];
+		return;
+	}
+	{
+		unsigned long dist = (unsigned long)(dst - src);
+		if (dist == 1) {
+			memset(blk + dst, blk[src], (size_t)len);
+		} else if ((unsigned long)len <= dist) {
+			memcpy(blk + dst, blk + src, (size_t)len);
+		} else {
+			unsigned long done = dist;
+			memcpy(blk + dst, blk + src, (size_t)dist);
+			while (done < (unsigned long)len) {
+				unsigned long chunk = (unsigned long)len - done;
+				if (chunk > done) chunk = done;
+				memcpy(blk + dst + done, blk + dst, (size_t)chunk);
+				done += chunk;
+			}
+		}
+	}
 }
 
 // Decode one LZ block. Returns 0 on success.
@@ -304,10 +369,7 @@ static int DecodeBlock(BitReader* r, const HuffTable* mainT,
 				outPos + len > (long)blockSize) {
 				delete [] posTab; delete [] lenTab; return -1;
 			}
-			// NOTE: forward byte-by-byte copy (NOT memmove): LZ matches
-			// may overlap the output position (run patterns), in which
-			// case freshly written bytes feed back into the copy.
-			for (long k = 0; k < len; k++) blk[outPos + k] = blk[src + k];
+			CopyLzMatch(blk, outPos, src, len, (long)blockSize);
 			outPos += len;
 		} else {
 			long ctx = blk[lastUpd];
@@ -327,8 +389,7 @@ static int DecodeBlock(BitReader* r, const HuffTable* mainT,
 				if (outPos + len > (long)blockSize) {
 					delete [] posTab; delete [] lenTab; return -1;
 				}
-				// Forward copy with feedback (see above).
-				for (long k = 0; k < len; k++) blk[outPos + k] = blk[src + k];
+				CopyLzMatch(blk, outPos, src, len, (long)blockSize);
 				outPos += len;
 			}
 		}

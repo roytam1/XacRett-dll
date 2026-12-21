@@ -32,6 +32,7 @@ public:
 private:
     void twist();
     unsigned long next();
+    unsigned long nextWord();
     unsigned char byte();
     unsigned long state_[624];
     int          idx_;

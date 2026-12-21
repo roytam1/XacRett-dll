@@ -32,17 +32,6 @@ void GcaRangeDecoder::decodeInit()
     range = 0x80;
 }
 
-void GcaRangeDecoder::normalize()
-{
-    if (range > 0x800000UL)
-        return;
-    do {
-        code = ((code << 1) | (buf & 1UL)) << 7;
-        { unsigned b = stream->readByteRaw(); buf = b; code |= (b >> 1); }
-        range <<= 8;
-    } while (range <= 0x800000UL);
-}
-
 unsigned long GcaRangeDecoder::decode2()
 {
     normalize();

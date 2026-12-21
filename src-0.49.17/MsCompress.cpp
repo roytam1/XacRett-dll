@@ -48,46 +48,188 @@ static const unsigned char MSC_SIG_QBASIC[8] =
 static const unsigned char MSC_SIG_KWAJ[8] =
 	{ 0x4B,0x57,0x41,0x4A,0x88,0xF0,0x27,0xD1 };
 
+// ------------------------------------------------------------------
+// Buffered input/output for the decoders.  The COMPRESS/EXPAND formats
+// are made of many small reads and writes; a block buffer keeps the
+// stdio calls out of the hot loops.
+
+#define MSC_BUF_SIZE 65536
+
+typedef struct
+{
+	FILE*			fp;
+	unsigned long	pos;
+	unsigned long	len;
+	int				eof;
+	int				err;
+	unsigned char	buf[MSC_BUF_SIZE];
+} MsIn;
+
+typedef struct
+{
+	FILE*			fp;
+	unsigned long	pos;
+	int				err;
+	unsigned char	buf[MSC_BUF_SIZE];
+} MsOut;
+
+static void MsInInit( MsIn* in, FILE* fp )
+{
+	in->fp = fp; in->pos = 0; in->len = 0; in->eof = 0; in->err = 0;
+}
+
+static int MsInFill( MsIn* in )
+{
+	size_t got;
+	if( in->eof ) return -1;
+	got = fread( in->buf, 1, MSC_BUF_SIZE, in->fp );
+	in->pos = 0;
+	in->len = (unsigned long)got;
+	if( got == 0 )
+	{
+		in->eof = 1;
+		if( ferror(in->fp) ) in->err = 1;
+		return -1;
+	}
+	return 0;
+}
+
+static int MsInByte( MsIn* in )
+{
+	if( MsInFill(in) ) return -1;
+	return (int)in->buf[in->pos++];
+}
+
+static unsigned long MsInRead( MsIn* in, void* dst, unsigned long n )
+{
+	unsigned char* d = (unsigned char*)dst;
+	unsigned long done = 0;
+	while( done < n )
+	{
+		if( in->pos < in->len )
+		{
+			unsigned long avail = in->len - in->pos;
+			unsigned long take = n - done < avail ? n - done : avail;
+			memcpy( d + done, in->buf + in->pos, (size_t)take );
+			in->pos += take;
+			done += take;
+		}
+		else if( in->eof )
+			break;
+		else if( n - done >= MSC_BUF_SIZE )
+		{
+			size_t want = (size_t)(n - done);
+			size_t got = fread( d + done, 1, want, in->fp );
+			done += (unsigned long)got;
+			if( got < want )
+			{
+				in->eof = 1;
+				if( ferror(in->fp) ) in->err = 1;
+				break;
+			}
+		}
+		else if( MsInFill(in) != 0 )
+			break;
+	}
+	return done;
+}
+
+static void MsOutInit( MsOut* out, FILE* fp )
+{
+	out->fp = fp; out->pos = 0; out->err = 0;
+}
+
+static int MsOutFlush( MsOut* out )
+{
+	if( out->pos == 0 ) return 0;
+	if( fwrite( out->buf, 1, (size_t)out->pos, out->fp ) != (size_t)out->pos )
+	{
+		out->err = 1;
+		return -1;
+	}
+	out->pos = 0;
+	return 0;
+}
+
+static int MsOutWrite( MsOut* out, const void* src, unsigned long n )
+{
+	const unsigned char* s = (const unsigned char*)src;
+	while( n > 0 )
+	{
+		unsigned long space = MSC_BUF_SIZE - out->pos;
+		unsigned long take;
+		if( out->pos == 0 && n >= MSC_BUF_SIZE )
+		{
+			if( fwrite( s, 1, (size_t)n, out->fp ) != (size_t)n )
+			{
+				out->err = 1;
+				return -1;
+			}
+			return 0;
+		}
+		take = n < space ? n : space;
+		memcpy( out->buf + out->pos, s, (size_t)take );
+		out->pos += take;
+		s += take;
+		n -= take;
+		if( out->pos >= MSC_BUF_SIZE && MsOutFlush(out) )
+			return -1;
+	}
+	return 0;
+}
+
+#define MsInGet(in) \
+	(((in)->pos < (in)->len) ? \
+		(int)(in)->buf[(in)->pos++] : MsInByte(in))
+
+#define MsOutPut(out, ch) \
+	(((out)->pos >= MSC_BUF_SIZE && MsOutFlush(out)) ? -1 : \
+		((out)->buf[(out)->pos++] = (unsigned char)(ch), 0))
+
 // The LZSS decompressor, shared by the SZDD formats and by the KWAJ
 // method 2.  "start" is where the write position begins.
-static int MsLzssDecode( FILE *in, FILE *out, unsigned long origsize,
+static int MsLzssDecode( FILE *infile, FILE *outfile, unsigned long origsize,
 						 int start )
 {
 	unsigned char window[MSC_WINDOW_SIZE];
+	MsIn in;
+	MsOut out;
 	unsigned long written = 0;
 	int pos = start;
 	int flag, bit;
 	int ch, mpos, mlen;
 
+	MsInInit( &in, infile );
+	MsOutInit( &out, outfile );
 	memset( window, MSC_WINDOW_FILL, sizeof(window) );
 
 	for(;;) {
 		int eof = 0;
 
-		flag = fgetc( in );
-		if( flag==EOF ) break;
+		flag = MsInGet( &in );
+		if( flag < 0 ) break;
 
 		for( bit=0; bit<8; bit++ ) {
 			if( flag & (1<<bit) ) {
 				/* a literal */
-				ch = fgetc( in );
-				if( ch==EOF ) { eof = 1; break; }
+				ch = MsInGet( &in );
+				if( ch < 0 ) { eof = 1; break; }
 				window[pos] = (unsigned char)ch;
-				if( fputc(ch,out)==EOF ) return MSCOMPRESS_ERR_WRITE;
+				if( MsOutPut( &out, ch ) ) return MSCOMPRESS_ERR_WRITE;
 				pos = (pos+1) & MSC_WINDOW_MASK;
 				written++;
 			} else {
 				/* a match */
-				mpos = fgetc( in );
-				if( mpos==EOF ) { eof = 1; break; }
-				mlen = fgetc( in );
-				if( mlen==EOF ) { eof = 1; break; }
+				mpos = MsInGet( &in );
+				if( mpos < 0 ) { eof = 1; break; }
+				mlen = MsInGet( &in );
+				if( mlen < 0 ) { eof = 1; break; }
 				mpos |= (mlen & 0xf0) << 4;
 				mlen = (mlen & 0x0f) + 3;
 				while( mlen-- ) {
 					ch = window[mpos];
 					window[pos] = (unsigned char)ch;
-					if( fputc(ch,out)==EOF ) return MSCOMPRESS_ERR_WRITE;
+					if( MsOutPut( &out, ch ) ) return MSCOMPRESS_ERR_WRITE;
 					pos = (pos+1) & MSC_WINDOW_MASK;
 					mpos = (mpos+1) & MSC_WINDOW_MASK;
 					written++;
@@ -100,6 +242,7 @@ static int MsLzssDecode( FILE *in, FILE *out, unsigned long origsize,
 		if( eof ) break;
 	}
 
+	if( MsOutFlush( &out ) ) return MSCOMPRESS_ERR_WRITE;
 	if( origsize && written!=origsize ) return MSCOMPRESS_ERR_DATA;
 	return MSCOMPRESS_OK;
 }
@@ -111,39 +254,49 @@ static int MsLzssDecode( FILE *in, FILE *out, unsigned long origsize,
 // that share their history.  Every block starts with its length in
 // two bytes and the "CK" signature; the length counts the two "CK"
 // bytes, so the deflate stream that follows is clen-2 bytes long.
-static int MsMszipDecode( FILE *in, FILE *out, unsigned long origsize )
+static int MsMszipDecode( FILE *infile, FILE *outfile, unsigned long origsize )
 {
 	unsigned long written = 0;
 	z_stream s;
+	MsIn in;
+	MsOut out;
+	unsigned char *inbuf = NULL;
+	unsigned char *outbuf = NULL;
 	int err = MSCOMPRESS_OK;
 
 	memset( &s, 0, sizeof(s) );
 	if( inflateInit2( &s, -MAX_WBITS )!=Z_OK ) return MSCOMPRESS_ERR_DATA;
+	MsInInit( &in, infile );
+	MsOutInit( &out, outfile );
 
 	for(;;) {
 		unsigned char head[4];
 		unsigned int clen;
-		unsigned char *inbuf;
-		unsigned char *outbuf;
-		unsigned long outlen;
+		unsigned long got, outlen;
+		int k, have = 0;
+		int zret;
 
-		if( fread(head,1,4,in)!=4 ) break;
+		for( k=0; k<4; k++ ) {
+			int c = MsInGet( &in );
+			if( c<0 ) break;
+			head[k] = (unsigned char)c;
+			have++;
+		}
+		if( have!=4 ) break;
 		clen = (unsigned int)head[0] | ((unsigned int)head[1]<<8);
 		if( clen==0 ) break;
 		if( head[2]!='C' || head[3]!='K' ) { err = MSCOMPRESS_ERR_DATA; break; }
 		if( clen<3 ) { err = MSCOMPRESS_ERR_DATA; break; }
 
+		if( inbuf==NULL ) {
+			inbuf = (unsigned char*)malloc( 65536+1 );
+			outbuf = (unsigned char*)malloc( 32768+64 );
+			if( !inbuf || !outbuf ) { err = MSCOMPRESS_ERR_DATA; break; }
+		}
 		/* the header length counts the two "CK" bytes, so the deflate
-		   stream is clen-2 bytes; reading clen bytes would leave the
-		   next block header two bytes late (only visible past 32 KB) */
-		inbuf = (unsigned char*)malloc(clen+2);
-		outbuf = (unsigned char*)malloc(32768+64);
-		if( !inbuf || !outbuf ) {
-			free(inbuf); free(outbuf); err = MSCOMPRESS_ERR_DATA; break;
-		}
-		if( fread(inbuf,1,clen-2,in)!=clen-2 ) {
-			free(inbuf); free(outbuf); err = MSCOMPRESS_ERR_READ; break;
-		}
+		   stream is clen-2 bytes */
+		got = MsInRead( &in, inbuf, (unsigned long)(clen-2) );
+		if( got!=(unsigned long)(clen-2) ) { err = MSCOMPRESS_ERR_READ; break; }
 
 		/* the window of the block before is kept, which is what
 		   makes the blocks of a folder better than plain deflate.
@@ -154,32 +307,30 @@ static int MsMszipDecode( FILE *in, FILE *out, unsigned long origsize )
 		s.avail_in = clen-2;
 		s.next_out = outbuf;
 		s.avail_out = 32768+64;
-		/* Z_FINISH here would mark the stream as finished and zlib
-		   would not copy the output into the shared window, so the
-		   next block could not reach back into this one.  The Cabinet
-		   MSZIP reader uses this same loop with Z_NO_FLUSH. */
-		{
-			int zret;
-			for(;;) {
-				zret = inflate( &s, Z_NO_FLUSH );
-				if( zret==Z_STREAM_END ) break;
-				if( zret!=Z_OK ) { err = MSCOMPRESS_ERR_DATA; break; }
-				if( s.avail_out==0 || s.avail_in==0 ) {
-					err = MSCOMPRESS_ERR_DATA; break;
-				}
+		for(;;) {
+			zret = inflate( &s, Z_NO_FLUSH );
+			if( zret==Z_STREAM_END ) break;
+			if( zret!=Z_OK ) { err = MSCOMPRESS_ERR_DATA; break; }
+			if( s.avail_out==0 || s.avail_in==0 ) {
+				err = MSCOMPRESS_ERR_DATA; break;
 			}
-			outlen = (32768+64) - s.avail_out;
-			free(inbuf);
-			if( zret!=Z_STREAM_END ) { free(outbuf); err = MSCOMPRESS_ERR_DATA; break; }
 		}
-		if( fwrite(outbuf,1,outlen,out)!=outlen ) { free(outbuf); err = MSCOMPRESS_ERR_WRITE; break; }
+		outlen = (32768+64) - s.avail_out;
+		if( err!=MSCOMPRESS_OK || zret!=Z_STREAM_END ) {
+			if( err==MSCOMPRESS_OK ) err = MSCOMPRESS_ERR_DATA;
+			break;
+		}
+		if( MsOutWrite( &out, outbuf, outlen ) ) { err = MSCOMPRESS_ERR_WRITE; break; }
 
 		written += outlen;
-		if( origsize && written>origsize ) { free(outbuf); err = MSCOMPRESS_ERR_DATA; break; }
-		free(outbuf);
+		if( origsize && written>origsize ) { err = MSCOMPRESS_ERR_DATA; break; }
 	}
 
+	if( err==MSCOMPRESS_OK && MsOutFlush( &out ) )
+		err = MSCOMPRESS_ERR_WRITE;
 	inflateEnd( &s );
+	if( inbuf ) free( inbuf );
+	if( outbuf ) free( outbuf );
 	if( err==MSCOMPRESS_OK && origsize && written!=origsize )
 		err = MSCOMPRESS_ERR_DATA;
 	return err;
@@ -187,19 +338,29 @@ static int MsMszipDecode( FILE *in, FILE *out, unsigned long origsize )
 
 // KWAJ methods 0 and 1: the data is stored as it is, or XORed with
 // 0xFF.
-static int MsStoredDecode( FILE *in, FILE *out, unsigned long origsize,
+static int MsStoredDecode( FILE *infile, FILE *outfile, unsigned long origsize,
 						   int invert )
 {
+	MsIn in;
+	MsOut out;
+	unsigned char buf[16384];
 	unsigned long done = 0;
-	int ch;
 
-	while( done<origsize ) {
-		ch = fgetc( in );
-		if( ch==EOF ) return MSCOMPRESS_ERR_READ;
-		if( invert ) ch ^= 0xFF;
-		if( fputc(ch,out)==EOF ) return MSCOMPRESS_ERR_WRITE;
-		done++;
+	MsInInit( &in, infile );
+	MsOutInit( &out, outfile );
+
+	while( done < origsize ) {
+		unsigned long want = origsize - done;
+		unsigned long got, i;
+		if( want > sizeof(buf) ) want = sizeof(buf);
+		got = MsInRead( &in, buf, want );
+		if( got != want ) return MSCOMPRESS_ERR_READ;
+		if( invert )
+			for( i=0; i<got; i++ ) buf[i] ^= 0xFF;
+		if( MsOutWrite( &out, buf, got ) ) return MSCOMPRESS_ERR_WRITE;
+		done += got;
 	}
+	if( MsOutFlush( &out ) ) return MSCOMPRESS_ERR_WRITE;
 	return MSCOMPRESS_OK;
 }
 
@@ -343,57 +504,71 @@ typedef struct
 	int firstindex[17];	// where those symbols start
 	int symbol[256];	// the symbols, ordered by length
 	int maxlen;
+	unsigned short table[2048];	// (length << 8) | symbol, 11 bit lookup
 } MsHuff;
+
+#define MSC_KWAJ_TABLE_BITS 11
+#define MSC_KWAJ_TABLE_SIZE (1 << MSC_KWAJ_TABLE_BITS)
+#define MSC_KWAJ_TABLE_MASK (MSC_KWAJ_TABLE_SIZE - 1)
 
 // a bit reader, most significant bit first
 typedef struct
 {
-	FILE *in;
-	unsigned int bitbuf;
-	int bitcount;
+	MsIn* in;
+	unsigned int acc;	// unread bits in the low nbits bits
+	int nbits;
 	int eof;
 } MsBits;
 
-static void MsBitsInit( MsBits *b, FILE *in )
+static void MsBitsInit( MsBits *b, MsIn *in )
 {
 	b->in = in;
-	b->bitbuf = 0;
-	b->bitcount = 0;
+	b->acc = 0;
+	b->nbits = 0;
 	b->eof = 0;
+}
+
+static void MsBitsFill( MsBits *b )
+{
+	while( b->nbits <= 24 && !b->eof )
+	{
+		int c = MsInGet( b->in );
+		if( c < 0 ) { b->eof = 1; break; }
+		b->acc = (b->acc << 8) | (unsigned int)(unsigned char)c;
+		b->nbits += 8;
+	}
 }
 
 static int MsBitsGet( MsBits *b )
 {
-	int bit;
-
-	if( b->bitcount==0 )
+	if( b->nbits == 0 )
 	{
-		int c = fgetc( b->in );
-		if( c==EOF ) { b->eof = 1; return -1; }
-		b->bitbuf = (unsigned int)c;
-		b->bitcount = 8;
+		if( b->eof ) return -1;
+		MsBitsFill( b );
+		if( b->nbits == 0 ) return -1;
 	}
-	bit = (int)((b->bitbuf >> (b->bitcount-1)) & 1);
-	b->bitcount--;
-	return bit;
+	b->nbits--;
+	return (int)((b->acc >> b->nbits) & 1u);
 }
 
 static int MsBitsGetBits( MsBits *b, int n )
 {
-	int v = 0;
-	while( n-- > 0 )
+	unsigned int v;
+	if( n <= 0 ) return 0;
+	if( b->nbits < n )
 	{
-		int bit = MsBitsGet( b );
-		if( bit<0 ) return -1;
-		v = (v<<1) | bit;
+		MsBitsFill( b );
+		if( b->nbits < n ) return -1;
 	}
-	return v;
+	b->nbits -= n;
+	v = (b->acc >> b->nbits) & ((1u << n) - 1u);
+	return (int)v;
 }
 
 // build the canonical code tables from the symbol lengths
 static void MsHuffBuild( MsHuff *h, unsigned char *lengths, int n )
 {
-	int i, l, code;
+	int i, l, code, j, start, cnt;
 
 	memset( h->count, 0, sizeof(h->count) );
 	h->maxlen = 0;
@@ -421,12 +596,48 @@ static void MsHuffBuild( MsHuff *h, unsigned char *lengths, int n )
 				if( lengths[i]==l ) h->symbol[index++] = i;
 		}
 	}
+
+	memset( h->table, 0, sizeof(h->table) );
+	for( l=1; l<=MSC_KWAJ_TABLE_BITS; l++ )
+	{
+		start = h->firstindex[l];
+		cnt = h->count[l];
+		for( j=0; j<cnt; j++ )
+		{
+			unsigned int sym = (unsigned int)h->symbol[start + j];
+			unsigned int c = (unsigned int)h->firstcode[l] + (unsigned int)j;
+			unsigned int idx = c << (MSC_KWAJ_TABLE_BITS - l);
+			unsigned int end = 1u << (MSC_KWAJ_TABLE_BITS - l);
+			unsigned int q;
+			if( idx + end > (unsigned int)MSC_KWAJ_TABLE_SIZE )
+				continue;
+			for( q=0; q<end; q++ )
+				h->table[idx + q] = (unsigned short)((l << 8) | sym);
+		}
+	}
 }
 
 static int MsHuffDecode( MsHuff *h, MsBits *b )
 {
-	int len = 0, code = 0;
+	unsigned int entry;
+	int len, code, index;
 
+	if( b->nbits < MSC_KWAJ_TABLE_BITS && !b->eof )
+		MsBitsFill( b );
+	if( b->nbits >= MSC_KWAJ_TABLE_BITS )
+	{
+		unsigned int idx = (b->acc >> (b->nbits - MSC_KWAJ_TABLE_BITS)) &
+						   (unsigned int)MSC_KWAJ_TABLE_MASK;
+		entry = h->table[idx];
+		if( entry )
+		{
+			len = (int)(entry >> 8);
+			b->nbits -= len;
+			return (int)(entry & 0xFF);
+		}
+	}
+	code = 0;
+	len = 0;
 	for(;;) {
 		int bit = MsBitsGet( b );
 		if( bit<0 ) return -1;
@@ -434,7 +645,7 @@ static int MsHuffDecode( MsHuff *h, MsBits *b )
 		len++;
 		if( len>16 || len>h->maxlen ) return -1;
 		if( h->count[len] ) {
-			int index = code - h->firstcode[len];
+			index = code - h->firstcode[len];
 			if( index>=0 && index<h->count[len] )
 				return h->symbol[h->firstindex[len]+index];
 		}
@@ -512,19 +723,23 @@ static int MsKwajReadLengths( MsBits *b, int type, unsigned char *lengths, int n
 	return 1;
 }
 
-static int MsKwajDecode( FILE *in, FILE *out, unsigned long origsize )
+static int MsKwajDecode( FILE *infile, FILE *outfile, unsigned long origsize )
 {
 	unsigned char window[MSC_KWAJ_WINDOW];
 	unsigned char lengths[256];
 	MsHuff tree[MSC_KWAJ_TREES];
 	int types[MSC_KWAJ_TREES];
 	MsBits bits;
+	MsIn in;
+	MsOut out;
 	unsigned long written = 0;
 	int pos = MSC_KWAJ_START;
 	int selected = MSC_KWAJ_MATCHLEN;
 	int t;
 
-	MsBitsInit( &bits, in );
+	MsInInit( &in, infile );
+	MsOutInit( &out, outfile );
+	MsBitsInit( &bits, &in );
 	memset( window, MSC_KWAJ_FILL, sizeof(window) );
 
 	// the six nybbles come first and all six have to be read, even
@@ -563,9 +778,10 @@ static int MsKwajDecode( FILE *in, FILE *out, unsigned long origsize )
 			dist = (x<<6) | y;
 			while( len-- > 0 )
 			{
-				int ch = window[(pos - dist) & (MSC_KWAJ_WINDOW-1)];
+				int ch = window[(unsigned int)(pos - dist) &
+								(MSC_KWAJ_WINDOW-1)];
 				window[pos] = (unsigned char)ch;
-				if( fputc(ch,out)==EOF ) return MSCOMPRESS_ERR_WRITE;
+				if( MsOutPut( &out, ch ) ) return MSCOMPRESS_ERR_WRITE;
 				pos = (pos+1) & (MSC_KWAJ_WINDOW-1);
 				written++;
 			}
@@ -584,14 +800,19 @@ static int MsKwajDecode( FILE *in, FILE *out, unsigned long origsize )
 				int ch = MsHuffDecode( &tree[MSC_KWAJ_LITERAL], &bits );
 				if( ch<0 ) return MSCOMPRESS_ERR_DATA;
 				window[pos] = (unsigned char)ch;
-				if( fputc(ch,out)==EOF ) return MSCOMPRESS_ERR_WRITE;
+				if( MsOutPut( &out, ch ) ) return MSCOMPRESS_ERR_WRITE;
 				pos = (pos+1) & (MSC_KWAJ_WINDOW-1);
 				written++;
 			}
 		}
-		if( origsize && written>origsize ) return MSCOMPRESS_ERR_DATA;
+		if( origsize )
+		{
+			if( written>origsize ) return MSCOMPRESS_ERR_DATA;
+			if( written==origsize ) break;	// ignore trailing byte-padding bits
+		}
 	}
 
+	if( MsOutFlush( &out ) ) return MSCOMPRESS_ERR_WRITE;
 	if( origsize && written!=origsize ) return MSCOMPRESS_ERR_DATA;
 	return MSCOMPRESS_OK;
 }

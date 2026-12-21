@@ -34,12 +34,35 @@ struct GcaRangeDecoder {
     GcaMemStream* stream;// +0x10
     void setStream(GcaMemStream* s) { stream = s; }
     void decodeInit();
-    void normalize();
+    void normalize() {
+        if (range > 0x800000UL)
+            return;
+        do {
+            code = ((code << 1) | (buf & 1UL)) << 7;
+            { unsigned b = stream->readByteRaw(); buf = b; code |= (b >> 1); }
+            range <<= 8;
+        } while (range <= 0x800000UL);
+    }
     // Returns code/(range>>12) after normalizing.
     unsigned long decode2();
     // range=(range>>12)*freq; code-=(range>>12)*cum
     void update2(unsigned long cum, unsigned long freq);
     int decodeNum(unsigned long* probs, int n, int shift);
 };
+
+/* Range normalizer for the hot decoder loops that keep code/range/buf
+   and the input cursor in local variables across many symbols. */
+#define GCA_RANGE_NORMALIZE_LOCAL(code, range, buf, p, end) do { \
+    if ((range) <= 0x800000UL) { \
+        do { \
+            unsigned long gca_rb; \
+            (code) = (((code) << 1) | ((buf) & 1UL)) << 7; \
+            gca_rb = ((p) < (end)) ? (unsigned long)*(p)++ : 0UL; \
+            (buf) = gca_rb; \
+            (code) |= (gca_rb >> 1); \
+            (range) <<= 8; \
+        } while ((range) <= 0x800000UL); \
+    } \
+} while (0)
 
 #endif

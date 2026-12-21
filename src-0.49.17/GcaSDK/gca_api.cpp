@@ -29,26 +29,36 @@ struct GcaSession {
     GcaParsed arc;
     int parsed;
     std::string parsedSpell;   /* spell the cached parse was made with */
+    /* decoded solid stream, shared by repeated per-file extractions */
+    std::string solidCat;
+    BOOL solidReady;
     /* work */
     GcaWork w;
     GcaSession() : crypto(FALSE), startOff(0), progCb(0), progCtx(0),
         msgCb(0), msgCtx(0),
-        user(0), arcBytes(0), arcLen(0), parsed(0) {
+        user(0), arcBytes(0), arcLen(0), parsed(0), solidReady(FALSE) {
         memset(&w, 0, sizeof(w));
     }
 };
 
-static unsigned long gcaCrcTable[256];
+static unsigned long gcaCrcTable[8][256];
 static int gcaCrcInit = 0;
 static void gcaMakeCrc()
 {
-    int i, j;
+    int i, j, k;
     if (gcaCrcInit) return;
     for (i = 0; i < 256; i++) {
         unsigned long c = (unsigned long)i;
         for (j = 0; j < 8; j++)
             c = (c & 1) ? (0xEDB88320UL ^ (c >> 1)) : (c >> 1);
-        gcaCrcTable[i] = c;
+        gcaCrcTable[0][i] = c & 0xFFFFFFFFUL;
+    }
+    for (k = 1; k < 8; k++) {
+        for (i = 0; i < 256; i++) {
+            unsigned long c = gcaCrcTable[k - 1][i];
+            gcaCrcTable[k][i] =
+                (gcaCrcTable[0][c & 0xFF] ^ (c >> 8)) & 0xFFFFFFFFUL;
+        }
     }
     gcaCrcInit = 1;
 }
@@ -56,8 +66,28 @@ static unsigned long gcaCrc(const unsigned char* b, unsigned long n)
 {
     unsigned long c = 0xFFFFFFFFUL;
     gcaMakeCrc();
-    while (n--) c = gcaCrcTable[(c ^ *b++) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFUL;
+    while (n >= 8) {
+        unsigned long lo = (unsigned long)b[0] |
+                           ((unsigned long)b[1] << 8) |
+                           ((unsigned long)b[2] << 16) |
+                           ((unsigned long)b[3] << 24);
+        c ^= lo;
+        c = (gcaCrcTable[7][c & 0xFF] ^
+             gcaCrcTable[6][(c >> 8) & 0xFF] ^
+             gcaCrcTable[5][(c >> 16) & 0xFF] ^
+             gcaCrcTable[4][(c >> 24) & 0xFF] ^
+             gcaCrcTable[3][b[4]] ^
+             gcaCrcTable[2][b[5]] ^
+             gcaCrcTable[1][b[6]] ^
+             gcaCrcTable[0][b[7]]) & 0xFFFFFFFFUL;
+        b += 8;
+        n -= 8;
+    }
+    while (n--) {
+        c = gcaCrcTable[0][(c ^ *b++) & 0xFF] ^ (c >> 8);
+        c &= 0xFFFFFFFFUL;
+    }
+    return (c ^ 0xFFFFFFFFUL) & 0xFFFFFFFFUL;
 }
 
 DWORD GetStartOffset(const string& path)
@@ -187,6 +217,8 @@ BOOL CGca::Init(void)
     s->arc.files.clear();
     s->arc.plain.clear();
     s->arc.encrypted = false;
+    s->solidCat.erase();
+    s->solidReady = FALSE;
     delete [] s->w.bufA;  s->w.bufA = 0;
     delete [] s->w.bufB;  s->w.bufB = 0;
     delete [] s->w.hist;  s->w.hist = 0;
@@ -273,6 +305,8 @@ static int gcaEnsure(GcaSession* s, int (*msg)(int, string, void*),
        known, so a changed spell invalidates the cached parse. */
     if (s->parsed && s->parsedSpell == s->spell)
         return 1;
+    s->solidCat.erase();
+    s->solidReady = FALSE;
     if (!s->arcBytes) {
         fp = fopen(s->arcPath.c_str(), "rb");
         if (!fp)
@@ -323,6 +357,24 @@ static const unsigned char* gcaImage(const GcaSession* s)
     if (s->arc.encrypted && !s->arc.plain.empty())
         return &s->arc.plain[0];
     return s->arcBytes;
+}
+
+/* Decode the shared solid stream once and keep it for later slicing. */
+static BOOL gcaSolidDecode(GcaSession* s)
+{
+    if (s->solidReady)
+        return TRUE;
+    if (s->arc.files.empty())
+        return FALSE;
+    s->solidCat.erase();
+    s->w.msgProc = 0; s->w.msgCtx = 0;
+    if (gcaDecodeFile(gcaImage(s), s->arc.files[0], 1, s->w,
+                      s->solidCat) != 0) {
+        s->solidCat.erase();
+        return FALSE;
+    }
+    s->solidReady = TRUE;
+    return TRUE;
 }
 
 static void gcaMkDir(const char* path)
@@ -409,6 +461,8 @@ BOOL CGca::CloseArchive(void)
     GcaSession* s = (GcaSession*)m_pContext;
     if (!s) return FALSE;
     delete [] s->arcBytes; s->arcBytes = 0; s->arcLen = 0;
+    s->solidCat.erase();
+    s->solidReady = FALSE;
     s->arc.files.clear();
     s->arc.plain.clear();
     s->arc.encrypted = false;
@@ -494,14 +548,13 @@ BOOL CGca::Extract(void)
     if (!s || !gcaEnsure(s, m_pfnMessage, (void*)this, m_pfnProgress, (void*)this)) return FALSE;
     if (s->arc.arcType == 1) {
         /* solid: one concat payload -> slice by exp sizes */
-        std::string cat;
         unsigned long off = 0;
+        const std::string& cat = s->solidCat;
         if (gcaMsg(s, GCAM_ARC_ANALYZE_SOLID, s->arcPath.c_str()) == GCAM_CANCEL)
             return FALSE;
         if (s->arc.files.empty())
             return FALSE;
-        s->w.msgProc = 0; s->w.msgCtx = 0;
-        if (gcaDecodeFile(gcaImage(s),s->arc.files[0], 1, s->w, cat) != 0) {
+        if (!gcaSolidDecode(s)) {
             gcaMsg(s, GCAM_FILE_READ_ERROR, s->arc.files[0].name.c_str());
             return FALSE;
         }
@@ -536,20 +589,18 @@ BOOL CGca::Extract(void)
 /* Solid helper: decode concat once, slice file n. */
 static BOOL gcaSolidSlice(GcaSession* s, int n, std::string& data)
 {
-    std::string cat;
     unsigned i;
     unsigned long off = 0;
     if (s->arc.files.empty() || n < 0 ||
         n >= (int)s->arc.files.size())
         return FALSE;
-    s->w.msgProc = 0; s->w.msgCtx = 0;
-    if (gcaDecodeFile(gcaImage(s),s->arc.files[0], 1, s->w, cat) != 0)
+    if (!gcaSolidDecode(s))
         return FALSE;
     for (i = 0; i < (unsigned)n; i++)
         off += s->arc.files[i].expSize;
-    if (off + s->arc.files[n].expSize > cat.size())
+    if (off + s->arc.files[n].expSize > s->solidCat.size())
         return FALSE;
-    data.assign(cat.data() + off, s->arc.files[n].expSize);
+    data.assign(s->solidCat.data() + off, s->arc.files[n].expSize);
     return TRUE;
 }
 

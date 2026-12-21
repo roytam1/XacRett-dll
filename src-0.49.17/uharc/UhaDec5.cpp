@@ -4428,10 +4428,13 @@ static void v5_smcount(W5t *d, unsigned ctx, unsigned sym)
         if (v2 >= 0x3F9u) {
             if (unseen) {
                 unsigned k;
-                for (k = 0; k < 256; k++) {
-                    if (cA[k]) {
-                        v6 -= (unsigned)cF[k];
-                    }
+                /* Branchless: the support of cA is data-dependent, so the
+                 * former if() mispredicted heavily on real streams. */
+                for (k = 0; k < 256; k += 4) {
+                    v6 -= (unsigned)cF[k] & (0U - (unsigned)(cA[k] != 0));
+                    v6 -= (unsigned)cF[k + 1] & (0U - (unsigned)(cA[k + 1] != 0));
+                    v6 -= (unsigned)cF[k + 2] & (0U - (unsigned)(cA[k + 2] != 0));
+                    v6 -= (unsigned)cF[k + 3] & (0U - (unsigned)(cA[k + 3] != 0));
                 }
                 if (d->fc2 && cA[d->fc3] == 0) {
                     v6 -= (unsigned)cF[d->fc3];
@@ -4500,7 +4503,6 @@ static unsigned v5_ppmdec(W5t *d, unsigned ctx)
          * symbol inside the escaped sub-stream with the fac context,
          * excluding the symbols already present in this context. */
         unsigned v14 = 0;
-        unsigned i;
         unsigned short saved = 0;
         int vs;
         unsigned v17 = 0;
@@ -4532,9 +4534,14 @@ static unsigned v5_ppmdec(W5t *d, unsigned ctx)
             saved = cnt[d->fc3];
             cnt[d->fc3] = 1;
         }
-        for (i = 0; i < 256; i++) {
-            if (cnt[i]) {
-                v14 += (unsigned)fcnt[i];
+        {
+            unsigned i;
+            /* Branchless counterpart of the supported-symbol sum above. */
+            for (i = 0; i < 256; i += 4) {
+                v14 += (unsigned)fcnt[i] & (0U - (unsigned)(cnt[i] != 0));
+                v14 += (unsigned)fcnt[i + 1] & (0U - (unsigned)(cnt[i + 1] != 0));
+                v14 += (unsigned)fcnt[i + 2] & (0U - (unsigned)(cnt[i + 2] != 0));
+                v14 += (unsigned)fcnt[i + 3] & (0U - (unsigned)(cnt[i + 3] != 0));
             }
         }
         v16 = fctot - v14;

@@ -106,66 +106,11 @@ static const unsigned short QIP_LITCODE[256] = {
 };
 
 //==========================================================================//
-// The bit reader
-//
-// The stream is read with a 32 bit accumulator whose low byte always holds
-// the next eight bits of the stream.  The third byte of the block is
-// pre-loaded and the counter of the available bits starts at zero, so the
-// first read triggers the refill: the accumulator is shifted right, the
-// next byte is ORed in at bit 8 and the accumulator is shifted right again.
-
-struct QipBits
-{
-	const unsigned char*	data;
-	DWORD					size;
-	DWORD					pos;		// the next byte to load
-	unsigned long			acc;		// the bit accumulator
-	int						avail;		// the counter of the available bits
-};
-
-static void qip_bit_init( QipBits* b, const unsigned char* data, DWORD size )
-{
-	b->data		= data;
-	b->size		= size;
-	b->pos		= 3;					// the byte 2 is pre-loaded
-	b->acc		= (size > 2) ? data[2] : 0;
-	b->avail	= 0;
-}
-
-static unsigned long qip_bit_peek( QipBits* b, int n )
-{
-	if( n <= 0 ) return 0;
-	if( n >= 32 ) return b->acc;
-	return b->acc & ((1UL << n) - 1UL);
-}
-
-// Consume n bits.  Returns 1 when the stream ran out.
-static int qip_bit_skip( QipBits* b, int n )
-{
-	unsigned long edx;
-	int cl;
-
-	if( b->avail >= n )
-	{
-		b->avail -= n;
-		b->acc >>= n;
-		return 0;
-	}
-	cl = b->avail;
-	b->acc >>= cl;
-	if( b->pos >= b->size ) return 1;
-	edx = ((unsigned long)b->data[b->pos++] << 8) | (b->acc & 0xFFFFUL);
-	cl = n - b->avail;
-	b->acc		= edx >> cl;
-	b->avail	= b->avail - n + 8;
-	return 0;
-}
-
-//==========================================================================//
 // The decoder
 
-// The window of the LZ77 is 4096 bytes.
+// The window of the LZ77 is 4096 bytes and a match is at most 518.
 #define QIP_WINDOW	4096
+#define QIP_MAXMATCH	518
 
 // The symbols that are not a literal and not a match.
 #define QIP_SYM_EOB		773
@@ -173,7 +118,6 @@ static int qip_bit_skip( QipBits* b, int n )
 
 struct QipDec
 {
-	QipBits			b;
 	int				mode;		// 0 = raw literals, 1 = Huffman literals
 	int				codebits;	// 4..6, the width of the low distance bits
 	unsigned long	mask;
@@ -185,8 +129,6 @@ struct QipDec
 	unsigned char	lit_d[256];
 	unsigned char	lit_e[256];
 	unsigned char	lit_b[256];
-	unsigned char	ring[QIP_WINDOW];	// the sliding window
-	DWORD			pos;		// the number of the bytes produced
 };
 
 // Build an eight bit look ahead table for a code whose values are stored
@@ -264,108 +206,23 @@ static void qip_build_lit_tables( QipDec* d )
 	}
 }
 
-// Decode one symbol.
-//   0..255   a literal
-//   256..772 a match, its length is the value - 254
-//   773      the end of the block
-//   774      an error
-static int qip_decode_symbol( QipDec* d )
-{
-	QipBits* b = &d->b;
-	int i, extra, code, sym;
-	unsigned long v;
-
-	if( qip_bit_peek(b,1) & 1 )
-	{
-		// a match
-		if( qip_bit_skip(b,1) ) return QIP_SYM_ERROR;
-		i = d->len_tab[ qip_bit_peek(b,8) ];
-		if( qip_bit_skip(b, QIP_LENBITS[i]) ) return QIP_SYM_ERROR;
-		extra = QIP_LENEXTRA[i];
-		code = i;
-		if( extra )
-		{
-			v = qip_bit_peek(b, extra);
-			// The end of block marker may end exactly at the end of the
-			// data, so the read of its eight extra bits may fail then;
-			// that is the only failure that is accepted.
-			if( qip_bit_skip(b, extra) && (i + (int)v) != 270 ) return QIP_SYM_ERROR;
-			code = QIP_LENVALUE[i] + (int)v;
-		}
-		return code + 256;
-	}
-
-	if( qip_bit_skip(b,1) ) return QIP_SYM_ERROR;	// a literal
-	if( d->mode == 0 )								// the raw byte
-	{
-		v = qip_bit_peek(b,8);
-		if( qip_bit_skip(b,8) ) return QIP_SYM_ERROR;
-		return (int)v;
-	}
-	{
-		unsigned long lo = qip_bit_peek(b,8);
-
-		if( lo != 0 )
-		{
-			sym = d->lit_c[lo];
-			if( sym == 0xFF )
-			{
-				if( qip_bit_peek(b,8) & 0x3F )
-				{
-					if( qip_bit_skip(b,4) ) return QIP_SYM_ERROR;
-					sym = d->lit_d[ qip_bit_peek(b,8) ];
-				}
-				else
-				{
-					if( qip_bit_skip(b,6) ) return QIP_SYM_ERROR;
-					sym = d->lit_e[ qip_bit_peek(b,8) & 0x7F ];
-				}
-			}
-		}
-		else
-		{
-			if( qip_bit_skip(b,8) ) return QIP_SYM_ERROR;
-			sym = d->lit_b[ qip_bit_peek(b,8) ];
-		}
-		if( qip_bit_skip(b, d->lit_len[sym]) ) return QIP_SYM_ERROR;
-		return sym;
-	}
-}
-
-// Decode the distance of a match.  A match of length 2 uses a different
-// distance encoding - only two extra bits - so its distance is limited to
-// 256.  Returns 0 on an error.
-static int qip_decode_dist( QipDec* d, int len2 )
-{
-	QipBits* b = &d->b;
-	int grp;
-	unsigned long v;
-
-	grp = d->grp_tab[ qip_bit_peek(b,8) ];
-	if( qip_bit_skip(b, QIP_GRPBITS[grp]) ) return 0;
-	if( len2 )
-	{
-		v = (qip_bit_peek(b,2) & 3) | ((unsigned long)grp << 2);
-		if( qip_bit_skip(b,2) ) return 0;
-	}
-	else
-	{
-		v = (qip_bit_peek(b, d->codebits) & d->mask) |
-			((unsigned long)grp << d->codebits);
-		if( qip_bit_skip(b, d->codebits) ) return 0;
-	}
-	return (int)v + 1;
-}
-
-// Decode one block.  Returns the buffer (the caller frees it) or NULL.
-// The output may not be longer than cap bytes.
+// Decode one block.  The symbols are decoded in one tight loop with a
+// local bit accumulator; the output goes directly into a buffer whose
+// first 4096 bytes are the zero history prefix of the sliding window.
+// The returned pointer is the allocation base, so the data starts at
+// base + QIP_WINDOW.  Returns NULL on error.
 static unsigned char* qip_decode_block( const unsigned char* comp, DWORD csize,
 										DWORD cap, DWORD* outsize, DWORD* outcrc )
 {
 	QipDec* d;
+	unsigned char* base;
 	unsigned char* out;
 	DWORD len = 0;
-	int sym;
+	const unsigned char* p;
+	const unsigned char* endp;
+	unsigned long acc;
+	int bits;
+	unsigned long need;
 
 	if( csize < 3 ) return NULL;
 
@@ -377,53 +234,147 @@ static unsigned char* qip_decode_block( const unsigned char* comp, DWORD csize,
 	if( d->mode != 0 && d->mode != 1 ) { free(d); return NULL; }
 	if( d->codebits < 4 || d->codebits > 6 ) { free(d); return NULL; }
 	d->mask = 0xFFFFUL >> (16 - d->codebits);
-	d->pos = 0;
-	memset( d->ring, 0, QIP_WINDOW );
 
 	qip_build_tab( QIP_LENBITS, QIP_LENBASE, 16, d->len_tab );
 	qip_build_tab( QIP_GRPBITS, QIP_GRPBASE, 64, d->grp_tab );
 	if( d->mode == 1 ) qip_build_lit_tables( d );
 
-	out = (unsigned char*)malloc( cap ? cap : 1 );
-	if( !out ) { free(d); return NULL; }
+	need = (unsigned long)cap + QIP_WINDOW + QIP_MAXMATCH + 64;
+	base = (unsigned char*)malloc( need ? (size_t)need : 1 );
+	if( !base ) { free(d); return NULL; }
+	memset( base, 0, QIP_WINDOW );
+	out = base + QIP_WINDOW;
 
-	qip_bit_init( &d->b, comp, csize );
+	p = comp + 2;
+	endp = comp + csize;
+	acc = 0;
+	bits = 0;
 
-	for(;;)
-	{
-		sym = qip_decode_symbol( d );
-		if( sym >= QIP_SYM_EOB ) break;
+#define QIP_REFILL() 	while( bits <= 16 && p < endp ) { acc |= (unsigned long)(*p++) << bits; bits += 8; }
+#define QIP_SKIP(n) 	if( bits < (n) ) { QIP_REFILL(); if( bits < (n) ) goto fail; } 	acc >>= (n); bits -= (n); 	if( bits < 16 ) QIP_REFILL()
 
-		if( sym >= 256 )
-		{
-			int mlen = sym - 254;			// 2 .. 518
-			int dist = qip_decode_dist( d, mlen == 2 );
-			int i;
+	QIP_REFILL();
+	for(;;) {
+		int sym;
+		unsigned long v;
 
-			if( dist <= 0 ) { free(out); free(d); return NULL; }
-			if( len + (DWORD)mlen > cap ) { free(out); free(d); return NULL; }
-			for( i=0; i<mlen; i++ )
-			{
-				unsigned char v = d->ring[ (d->pos - (DWORD)dist) & (QIP_WINDOW-1) ];
-				d->ring[ d->pos & (QIP_WINDOW-1) ] = v;
-				d->pos++;
-				out[len++] = v;
+		if( acc & 1UL ) {
+			// a match: selector, length code and its extra bits
+			int i, extra, code;
+			QIP_SKIP(1);
+			i = d->len_tab[ acc & 0xFFUL ];
+			QIP_SKIP( QIP_LENBITS[i] );
+			extra = QIP_LENEXTRA[i];
+			code = i;
+			if( extra ) {
+				v = acc & ((1UL << extra) - 1UL);
+				if( bits < extra ) {
+					QIP_REFILL();
+					if( bits < extra ) {
+						// the end marker may end exactly at the data end
+						if( i + (int)v != 270 ) goto fail;
+						break;
+					}
+				}
+				acc >>= extra;
+				bits -= extra;
+				if( bits < 16 ) QIP_REFILL();
+				code = QIP_LENVALUE[i] + (int)v;
+			}
+			sym = code + 256;
+			if( sym >= QIP_SYM_EOB ) {
+				if( sym == QIP_SYM_EOB ) break;
+				goto fail;
+			}
+		} else {
+			QIP_SKIP(1);
+			if( d->mode == 0 ) {
+				// raw 8 bit literal
+				if( bits < 8 ) { QIP_REFILL(); if( bits < 8 ) goto fail; }
+				sym = (int)(acc & 0xFFUL);
+				acc >>= 8;
+				bits -= 8;
+				if( bits < 16 ) QIP_REFILL();
+			} else {
+				// Huffman coded literal
+				int s2;
+				if( bits < 8 ) { QIP_REFILL(); if( bits < 8 ) goto fail; }
+				if( (acc & 0xFFUL) != 0 ) {
+					s2 = d->lit_c[acc & 0xFFUL];
+					if( s2 == 0xFF ) {
+						if( acc & 0x3FUL ) {
+							QIP_SKIP(4);
+							s2 = d->lit_d[acc & 0xFFUL];
+						} else {
+							QIP_SKIP(6);
+							s2 = d->lit_e[acc & 0x7FUL];
+						}
+					}
+				} else {
+					QIP_SKIP(8);
+					s2 = d->lit_b[acc & 0xFFUL];
+				}
+				QIP_SKIP( d->lit_len[s2] );
+				sym = s2;
 			}
 		}
-		else
-		{
-			if( len + 1 > cap ) { free(out); free(d); return NULL; }
-			d->ring[ d->pos & (QIP_WINDOW-1) ] = (unsigned char)sym;
-			d->pos++;
+
+		if( sym < 256 ) {
+			if( len + 1 > cap ) goto fail;
 			out[len++] = (unsigned char)sym;
+			continue;
+		}
+
+		{
+			// a match: length 2 .. 518, then the distance
+			int mlen = sym - 254;
+			int len2 = (mlen == 2);
+			int grp, dist;
+			unsigned char* dst;
+
+			if( bits < 8 ) { QIP_REFILL(); if( bits < 8 ) goto fail; }
+			grp = d->grp_tab[acc & 0xFFUL];
+			QIP_SKIP( QIP_GRPBITS[grp] );
+			if( len2 ) {
+				v = (acc & 3UL) | ((unsigned long)grp << 2);
+				QIP_SKIP(2);
+			} else {
+				v = (acc & d->mask) | ((unsigned long)grp << d->codebits);
+				QIP_SKIP( d->codebits );
+			}
+			if( v >= (unsigned long)len + QIP_WINDOW ) goto fail;
+			if( len + (DWORD)mlen > cap ) goto fail;
+			dist = (int)v + 1;
+			dst = out + len;
+			if( dist >= mlen ) {
+				memcpy( dst, dst - dist, (size_t)mlen );
+			} else {
+				int copied = dist;
+				memcpy( dst, dst - dist, (size_t)dist );
+				while( copied < mlen ) {
+					int n = mlen - copied;
+					if( n > copied ) n = copied;
+					memcpy( dst + copied, dst, (size_t)n );
+					copied += n;
+				}
+			}
+			len += (DWORD)mlen;
 		}
 	}
-	if( sym != QIP_SYM_EOB ) { free(out); free(d); return NULL; }
+#undef QIP_REFILL
+#undef QIP_SKIP
 
 	*outsize = len;
 	*outcrc  = (DWORD)crc32( 0, out, (uInt)len );
 	free( d );
-	return out;
+	return base;
+
+fail:
+#undef QIP_REFILL
+#undef QIP_SKIP
+	free( base );
+	free( d );
+	return NULL;
 }
 
 //==========================================================================//
@@ -685,7 +636,7 @@ bool QipExtract( QipArchive* arc, int index, const char* outpath )
 
 	out = fopen( outpath, "wb" );
 	if( !out ) { free(buf); return false; }
-	if( outsz && fwrite( buf, 1, outsz, out ) != outsz ) ok = false;
+	if( outsz && fwrite( buf + QIP_WINDOW, 1, outsz, out ) != outsz ) ok = false;
 	if( fclose( out ) != 0 ) ok = false;
 	free( buf );
 	return ok;

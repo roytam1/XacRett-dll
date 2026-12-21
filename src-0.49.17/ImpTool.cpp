@@ -1081,14 +1081,14 @@ int CImpTool::expand_bwt(unsigned char *output, int exsize)
      if(dest+rpt>output_end)rpt=output_end-dest;
      i=mtf[0];
      count[i+1]+=rpt;
-     while(rpt--)*dest++=i;
+     if(rpt){ memset(dest,i,(size_t)rpt); dest+=rpt; }
      rptbase<<=1;
     }
    else if(code<257)
     {
      i=mtf[--code];
      *dest++=i;
-     for(;code;code--)mtf[code]=mtf[code-1];
+     if(code)memmove(mtf+1,mtf,(size_t)code);
      mtf[0]=i;
      count[i+1]++;
      rptbase=1;
@@ -1191,14 +1191,14 @@ int CImpTool::expand_bwt(unsigned char *output, int exsize)
      if(dest+rpt>output_end)rpt=output_end-dest;
      i=mtf[0];
      count[i+1]+=rpt;
-     while(rpt--)*dest++=i;
+     if(rpt){ memset(dest,i,(size_t)rpt); dest+=rpt; }
      rptbase<<=1;
     }
    else if(code<257)
     {
      i=mtf[--code];
      *dest++=i;
-     for(;code;code--)mtf[code]=mtf[code-1];
+     if(code)memmove(mtf+1,mtf,(size_t)code);
      mtf[0]=i;
      count[i+1]++;
      rptbase=1;
@@ -1369,8 +1369,43 @@ int CImpTool::expand_lz(unsigned char *output, int start, int exsize, int mm)
          last_dist=dist;
         }
       }
-     if(dist<=(unsigned long)(dest-output))
-       while(len-- && dest<output_end)*dest=dest[-(signed)dist],dest++;
+     if(dist<=(unsigned long)(dest-output) && dest<output_end)
+      {
+       unsigned long avail=(unsigned long)(output_end-dest);
+       if(len>avail)len=avail;
+       if(len)
+        {
+         unsigned char *dst=dest;
+         const unsigned char *src=dest-(signed)dist;
+         if(dist==0)
+          {
+           dest=dst+len;
+          }
+         else if(dist==1)
+          {
+           memset(dst,src[0],(size_t)len);
+           dest=dst+len;
+          }
+         else if(dist>=len)
+          {
+           memcpy(dst,src,(size_t)len);
+           dest=dst+len;
+          }
+         else
+          {
+           unsigned long done=dist;
+           memcpy(dst,src,(size_t)dist);
+           while(done<len)
+            {
+             unsigned long chunk=len-done;
+             if(chunk>done)chunk=done;
+             memcpy(dst+done,dst,(size_t)chunk);
+             done+=chunk;
+            }
+           dest=dst+len;
+          }
+        }
+      }
     }
   }
  delete [] code_lengths;
@@ -1624,9 +1659,16 @@ int CImpTool::e8ut_crc_write(FILE *outfile,unsigned char *block,int size,unsigne
  end=block+size;
  src=end-g_e8t+i;
  src2=src;
- while(src2<end && (*src2!=0xE8 || last))g_crc=crctbl[(unsigned char)g_crc^*src2++]^(g_crc>>8);
+ if(last)
+  src2=end;
+ else
+  {
+   unsigned char *p=(unsigned char*)memchr(src,0xE8,(size_t)(end-src));
+   src2=p?p:end;
+  }
  if(src2>src)
   {
+   g_crc=calc_crc(src,(unsigned long)(src2-src),g_crc);
    w=fwrite(src,1,src2-src,outfile);
    if(w<src2-src)return -3;
   }
@@ -1641,27 +1683,36 @@ int CImpTool::e8ut_crc_wr16(FILE *outfile,unsigned char *block,int size,unsigned
  int w;
  unsigned int u;
  unsigned char *src,*end,*dest;
- unsigned char c;
 
  src=block;
  end=block+size;
  dest=buffer;
  while(src<end)
   {
+   unsigned char *p;
    if(end-src>sizeof(buffer)-3)end=src+sizeof(buffer)-3;
    while(src<end)
     {
-     c=*dest++=*src++;
-     g_crc=crctbl[(unsigned char)g_crc^c]^(g_crc>>8);
-     if(c==0xE8)
+     p=(unsigned char*)memchr(src,0xE8,(size_t)(end-src));
+     if(!p)p=end;
+     if(p>src)
       {
-       u=(src[0]+(src[1]<<8))-(unsigned short)(e8offset+(src-block));
-       *dest=(unsigned char)u;
-       dest[1]=(unsigned char)(u>>8);
-       src+=2;
-       g_crc=crctbl[(unsigned char)g_crc^*dest++]^(g_crc>>8);
-       g_crc=crctbl[(unsigned char)g_crc^*dest++]^(g_crc>>8);
+       unsigned long run=(unsigned long)(p-src);
+       memcpy(dest,src,(size_t)run);
+       g_crc=calc_crc(dest,run,g_crc);
+       dest+=run; src=p;
       }
+     if(src>=end)break;
+     {
+      unsigned char *op=dest;
+      *op++=0xE8; src++;
+      u=(src[0]+(src[1]<<8))-(unsigned short)(e8offset+(src-block));
+      op[0]=(unsigned char)u;
+      op[1]=(unsigned char)(u>>8);
+      src+=2;
+      g_crc=calc_crc(dest,(unsigned long)((op+2)-dest),g_crc);
+      dest=op+2;
+     }
     }
    w=fwrite(buffer,1,dest-buffer,outfile);
    dest=buffer;
@@ -1675,7 +1726,6 @@ int CImpTool::e8ut_crc_wr32(FILE *outfile,unsigned char *block,int size,unsigned
  unsigned char buffer[16384];
  int i,j,w;
  unsigned char *src,*end,*end2,*dest;
- unsigned char c;
 
  src=block;
  end=block+size;
@@ -1683,24 +1733,33 @@ int CImpTool::e8ut_crc_wr32(FILE *outfile,unsigned char *block,int size,unsigned
  if(end-src>sizeof(buffer)-5)end=src+sizeof(buffer)-5;
  while(src<end)
   {
+   unsigned char *p;
    if(end-src>sizeof(buffer)-5)end=src+sizeof(buffer)-5;
    while(src<end)
     {
-     c=*dest++=*src++;
-     g_crc=crctbl[(unsigned char)g_crc^c]^(g_crc>>8);
-     if(c==0xE8)
+     p=(unsigned char*)memchr(src,0xE8,(size_t)(end-src));
+     if(!p)p=end;
+     if(p>src)
       {
-       i=src[0]+(src[1]<<8)+(src[2]<<16)+(src[3]<<24);
-	   j=e8offset+(src-block);
-       if(i<0 && i>=-j)i=srcsize-i-j-1;
-       else if((unsigned int)i<(unsigned int)srcsize)i-=j;
-       src+=4;
-       for(end2=dest+4;dest<end2;dest++,i>>=8)
-        {
-         *dest=(unsigned char)i;
-         g_crc=crctbl[(unsigned char)g_crc^*dest]^(g_crc>>8);
-        }
+       unsigned long run=(unsigned long)(p-src);
+       memcpy(dest,src,(size_t)run);
+       g_crc=calc_crc(dest,run,g_crc);
+       dest+=run; src=p;
       }
+     if(src>=end)break;
+     {
+      unsigned char *op=dest;
+      *op++=0xE8; src++;
+      i=src[0]+(src[1]<<8)+(src[2]<<16)+(src[3]<<24);
+      j=e8offset+(src-block);
+      if(i<0 && i>=-j)i=srcsize-i-j-1;
+      else if((unsigned int)i<(unsigned int)srcsize)i-=j;
+      src+=4;
+      for(end2=op+4;op<end2;op++,i>>=8)
+       *op=(unsigned char)i;
+      g_crc=calc_crc(dest,(unsigned long)((op)-dest),g_crc);
+      dest=op;
+     }
     }
    w=fwrite(buffer,1,dest-buffer,outfile);
    dest=buffer;

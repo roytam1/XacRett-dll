@@ -152,3 +152,110 @@ bool QtmDecodeSymbol( QtmModel* m, QtmArith* a, QtmGetBit getbit,
 	*sym = s;
 	return true;
 }
+//==========================================================================//
+// Fast decoder path
+
+static bool qtm_fast_fill( QtmBitBuf* b, QtmReadByteFn read, void* ctx, int n )
+{
+	while( b->nbits < n )
+	{
+		int c = read( ctx );
+		if( c < 0 ) return false;
+		b->bitbuf = (b->bitbuf << 8) | (unsigned long)(unsigned char)c;
+		b->nbits += 8;
+	}
+	return true;
+}
+
+bool QtmReadBitsFast( QtmBitBuf* b, QtmReadByteFn read, void* ctx,
+					  int n, unsigned long* out )
+{
+	if( n <= 0 ) { *out = 0; return true; }
+	if( n >= 32 ) return false;
+	if( !qtm_fast_fill( b, read, ctx, n ) ) return false;
+	b->nbits -= n;
+	*out = (b->bitbuf >> b->nbits) & ((1UL << n) - 1UL);
+	return true;
+}
+
+bool QtmArithInitFast( QtmArith* a, QtmBitBuf* b, QtmReadByteFn read, void* ctx )
+{
+	unsigned long v;
+	a->H = 0xFFFF;
+	a->L = 0;
+	a->C = 0;
+	if( !QtmReadBitsFast( b, read, ctx, 16, &v ) ) return false;
+	a->C = (unsigned short)v;
+	return true;
+}
+
+bool QtmDecodeSymbolFast( QtmModel* m, QtmArith* a, QtmBitBuf* b,
+						  QtmReadByteFn read, void* ctx, int* sym )
+{
+	unsigned total, val, rng, low, high, code;
+	unsigned long bb;
+	int nb, i, rank, k;
+	QtmSym* sp = m->syms;
+
+	total = sp[0].cumfreq;
+	rng = ((unsigned)a->H - (unsigned)a->L) + 1u;
+	if( !rng || !total ) return false;
+
+	low = a->L;
+	high = a->H;
+	code = a->C;
+	val = (unsigned)(((unsigned long)(code - low + 1u) * total - 1u) / rng);
+	for( i=1; i<m->entries; i++ )
+	{
+		if( sp[i].cumfreq <= val ) break;
+	}
+	*sym = sp[i-1].sym;
+	{
+		unsigned cum = sp[i-1].cumfreq;
+		unsigned base = sp[i].cumfreq;
+		high = (low + (unsigned)(((unsigned long)rng * cum) / total) - 1u) & 0xFFFFu;
+		low  = (low + (unsigned)(((unsigned long)rng * base) / total)) & 0xFFFFu;
+	}
+
+	bb = b->bitbuf;
+	nb = b->nbits;
+	for(;;)
+	{
+		if( (high & 0x8000u) == (low & 0x8000u) )
+		{
+			// the top bits agree
+		}
+		else if( (low & 0x4000u) && !(high & 0x4000u) )
+		{
+			code ^= 0x4000u;
+			low &= 0x3FFFu;
+			high |= 0x4000u;
+		}
+		else
+		{
+			break;
+		}
+		low = (low << 1) & 0xFFFFu;
+		high = ((high << 1) | 1u) & 0xFFFFu;
+		if( nb == 0 )
+		{
+			int c = read( ctx );
+			if( c < 0 ) return false;
+			bb = (bb << 8) | (unsigned long)(unsigned char)c;
+			nb += 8;
+		}
+		nb--;
+		code = ((code << 1) | (unsigned)((bb >> nb) & 1UL)) & 0xFFFFu;
+	}
+	a->L = (unsigned short)low;
+	a->H = (unsigned short)high;
+	a->C = (unsigned short)code;
+	b->bitbuf = bb;
+	b->nbits = nb;
+
+	rank = i - 1;
+	for( k=0; k<=rank; k++ )
+		sp[k].cumfreq = (unsigned short)(sp[k].cumfreq + 8);
+	if( sp[0].cumfreq > 3800 ) qtm_update_model( m );
+	return true;
+}

@@ -49,7 +49,7 @@ void GcaCrypt::twist()
     idx_ = 0;
 }
 
-unsigned long GcaCrypt::next()
+inline unsigned long GcaCrypt::next()
 {
     unsigned long y;
     if (idx_ >= GCA_MT_N)
@@ -119,7 +119,7 @@ void GcaCrypt::setKey(const unsigned char* key, unsigned long len)
  *
  *   W is then emitted least significant byte first.
  * --------------------------------------------------------------- */
-static unsigned long gcaRol32(unsigned long v, unsigned n)
+static inline unsigned long gcaRol32(unsigned long v, unsigned n)
 {
     n &= 31;
     if (n == 0)
@@ -127,40 +127,74 @@ static unsigned long gcaRol32(unsigned long v, unsigned n)
     return ((v << n) | (v >> (32 - n))) & 0xFFFFFFFFUL;
 }
 
-static unsigned long gcaRotCnt(unsigned long x)
+static inline unsigned long gcaRotCnt(unsigned long x)
 {
     unsigned long t = (x ^ (x >> 16)) & 0xFFFFFFFFUL;
     return ((t & 0x1FUL) ^ ((t >> 8) & 0x1FUL)) & 31UL;
 }
 
-unsigned char GcaCrypt::byte()
+inline unsigned long GcaCrypt::nextWord()
 {
     unsigned long w[8], t;
     int i;
-    if ((counter_ & 3) == 0) {
-        for (i = 0; i < 8; i++)
-            w[i] = next();
-        t = gcaRol32(w[0] ^ w[2], gcaRotCnt(w[1] ^ w[3])) ^
-            gcaRol32(w[4] ^ w[6], gcaRotCnt(w[5] ^ w[7]));
-        word_ = t & 0xFFFFFFFFUL;
-    }
-    i = (int)(counter_ & 3);
+    for (i = 0; i < 8; i++)
+        w[i] = next();
+    t = gcaRol32(w[0] ^ w[2], gcaRotCnt(w[1] ^ w[3])) ^
+        gcaRol32(w[4] ^ w[6], gcaRotCnt(w[5] ^ w[7]));
+    return t & 0xFFFFFFFFUL;
+}
+
+inline unsigned char GcaCrypt::byte()
+{
+    int i = (int)(counter_ & 3);
+    if (i == 0)
+        word_ = nextWord();
     counter_++;
     return (unsigned char)((word_ >> (i * 8)) & 0xFF);
 }
 
 void GcaCrypt::crypt(unsigned char* buf, unsigned long len)
 {
-    unsigned long i;
-    for (i = 0; i < len; i++)
+    unsigned long i = 0;
+    while (i < len && (counter_ & 3) != 0) {
         buf[i] ^= byte();
+        i++;
+    }
+    while (i + 4 <= len) {
+        unsigned long w = nextWord();
+        counter_ += 4;
+        buf[i]     ^= (unsigned char)(w & 0xFF);
+        buf[i + 1] ^= (unsigned char)((w >> 8) & 0xFF);
+        buf[i + 2] ^= (unsigned char)((w >> 16) & 0xFF);
+        buf[i + 3] ^= (unsigned char)((w >> 24) & 0xFF);
+        i += 4;
+    }
+    while (i < len) {
+        buf[i] ^= byte();
+        i++;
+    }
 }
 
 void GcaCrypt::keystream(unsigned char* out, unsigned long len)
 {
-    unsigned long i;
-    for (i = 0; i < len; i++)
+    unsigned long i = 0;
+    while (i < len && (counter_ & 3) != 0) {
         out[i] = byte();
+        i++;
+    }
+    while (i + 4 <= len) {
+        unsigned long w = nextWord();
+        counter_ += 4;
+        out[i]     = (unsigned char)(w & 0xFF);
+        out[i + 1] = (unsigned char)((w >> 8) & 0xFF);
+        out[i + 2] = (unsigned char)((w >> 16) & 0xFF);
+        out[i + 3] = (unsigned char)((w >> 24) & 0xFF);
+        i += 4;
+    }
+    while (i < len) {
+        out[i] = byte();
+        i++;
+    }
 }
 
 /* ---------------------------------------------------------------

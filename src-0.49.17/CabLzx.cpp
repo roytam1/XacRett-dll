@@ -11,6 +11,9 @@
 #define LZX_INPUT_MAX		65536
 #define LZX_MAX_SLOTS		290
 #define LZX_MAIN_SYMBOLS	(LZX_NUM_CHARS + LZX_MAX_SLOTS*8)
+#define LZX_FAST_BITS		12
+#define LZX_FAST_SIZE		(1 << LZX_FAST_BITS)
+#define LZX_FAST_MASK		(LZX_FAST_SIZE - 1)
 
 // the block types
 #define LZX_BLOCK_VERBATIM		1
@@ -58,6 +61,7 @@ struct LzxTree
 {
 	unsigned short	counts[17];
 	unsigned short	symbols[LZX_MAIN_SYMBOLS];
+	unsigned int	fast[LZX_FAST_SIZE];
 };
 
 struct CabLzxDecoder
@@ -239,6 +243,31 @@ static int lzxBuildTree( LzxTree *t, const unsigned char *lens, int n )
 	for( i=0; i<n; i++ ) {
 		if( lens[i] ) t->symbols[offset[lens[i]]++] = (unsigned short)i;
 	}
+	/* Two tables reduce the bit-at-a-time decode to one lookup per
+	   symbol: a 12-bit prefix table catches the common short codes and
+	   the canonical tables handle longer codes.  The small pretree and
+	   aligned tree stay on the simple decoder. */
+	if( n>32 ) {
+		int nextcode[17];
+		int symidx = 0;
+		nextcode[1] = 0;
+		for( len=1; len<16; len++ )
+			nextcode[len+1] = (nextcode[len] + t->counts[len]) << 1;
+		memset( t->fast, 0, sizeof(t->fast) );
+		for( len=1; len<=16; len++ ) {
+			int c = nextcode[len], k;
+			for( k=0; k<t->counts[len]; k++ ) {
+				unsigned short sym = t->symbols[symidx++];
+				if( len <= LZX_FAST_BITS ) {
+					unsigned int first = (unsigned int)c << (LZX_FAST_BITS-len);
+					unsigned int span = 1u << (LZX_FAST_BITS-len), j;
+					for( j=0; j<span; j++ )
+						t->fast[first+j] = ((unsigned int)len<<16) | sym;
+				}
+				c++;
+			}
+		}
+	}
 	return 1;
 }
 
@@ -262,6 +291,22 @@ static int lzxReadSymbol( CabLzxDecoder *d, LzxTree *t )
 		code <<= 1;
 	}
 	return -1;
+}
+
+// Read one symbol from a tree using the 12-bit prefix table.
+static int lzxReadSymbolFast( CabLzxDecoder *d, LzxTree *t )
+{
+	unsigned int e;
+	int len;
+	if( d->bitcnt < LZX_FAST_BITS ) {
+		if( !lzxNeedBits( d, LZX_FAST_BITS ) ) return -1;
+	}
+	e = t->fast[(d->bitbuf >> (d->bitcnt-LZX_FAST_BITS)) & LZX_FAST_MASK];
+	len = (int)(e >> 16);
+	if( !len ) return lzxReadSymbol( d, t );
+	d->bitcnt -= len;
+	d->bitbuf &= (1u<<d->bitcnt)-1;
+	return (int)(e & 0xffffu);
 }
 
 // Read the code lengths of a tree.  The twenty lengths of the pre tree
@@ -326,7 +371,6 @@ CabLzxDecoder* CabLzxCreate( int windowBits, unsigned long totalLength,
 							  CabLzxFillFn fill, void *fillCtx )
 {
 	CabLzxDecoder* d;
-	int i;
 
 	if( windowBits<15 || windowBits>21 ) return NULL;
 	lzxMakePositionBase();
@@ -477,6 +521,32 @@ static int lzxReadBlockHeader( CabLzxDecoder *d )
 	return 1;
 }
 
+// Copy a match that does not wrap around the window.
+static void lzxCopyForward( unsigned char *dest, const unsigned char *src,
+							unsigned int length )
+{
+	unsigned int dist = (unsigned int)(dest - src);
+	if( dist >= length ) {
+		memcpy( dest, src, (size_t)length );
+		return;
+	}
+	if( dist == 1 ) {
+		memset( dest, (int)src[0], (size_t)length );
+		return;
+	}
+	/* copy the first period, then double the pattern */
+	memcpy( dest, src, (size_t)dist );
+	{
+		unsigned int have = dist;
+		while( have < length ) {
+			unsigned int chunk = have;
+			if( chunk > length - have ) chunk = length - have;
+			memcpy( dest + have, dest, (size_t)chunk );
+			have += chunk;
+		}
+	}
+}
+
 // Copy a match out of the window.
 static int lzxCopyMatch( CabLzxDecoder *d, unsigned int offset, unsigned int length )
 {
@@ -504,8 +574,8 @@ static int lzxCopyMatch( CabLzxDecoder *d, unsigned int offset, unsigned int len
 		}
 		while( i-- > 0 ) *dest++ = *src++;
 	} else {
-		src = dest - offset;
-		while( i-- > 0 ) *dest++ = *src++;
+		if( offset == 0 ) return 0;
+		lzxCopyForward( dest, dest - offset, length );
 	}
 	d->windowPosn = posn + length;
 	return 1;
@@ -562,7 +632,7 @@ static int lzxDecodeFrame( CabLzxDecoder *d, unsigned long frameSize )
 				unsigned int matchOffset;
 				unsigned int v;
 
-				mainElement = lzxReadSymbol( d, &d->maintree );
+				mainElement = lzxReadSymbolFast( d, &d->maintree );
 				if( mainElement<0 ) return 0;
 				if( mainElement < LZX_NUM_CHARS ) {
 					// a literal
@@ -576,7 +646,7 @@ static int lzxDecodeFrame( CabLzxDecoder *d, unsigned long frameSize )
 				matchLength = mainElement & LZX_NUM_PRIMARY;
 				if( matchLength==LZX_NUM_PRIMARY ) {
 					if( d->lengthEmpty ) return 0;
-					lengthFooter = lzxReadSymbol( d, &d->lengthtree );
+					lengthFooter = lzxReadSymbolFast( d, &d->lengthtree );
 					if( lengthFooter<0 ) return 0;
 					matchLength += lengthFooter;
 				}

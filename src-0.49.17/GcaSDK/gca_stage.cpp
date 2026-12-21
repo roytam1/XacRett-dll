@@ -56,6 +56,55 @@ int GcaStages::variableDecode(unsigned char* out, GcaMemStream* stream,
         mtf[i] = (unsigned char)i;
     if (total == 0)
         return 1;
+    /* Common default GCF2 mode: 8-bit mixed2 tree, no MTF/run stage.
+       Keeping the range decoder state local across the whole frame
+       avoids a state reload/store for every symbol. */
+    if (useRun == 0 && useMtf == 0 && vSel == 2) {
+        unsigned long* t1 = pt->t256;
+        unsigned long code = rc.code, range = rc.range, buf = rc.buf;
+        GcaMemStream* st = rc.stream;
+        unsigned char* p = st->pos;
+        unsigned char* end = st->base + st->size;
+        unsigned sc = ((unsigned)f12) & 31;
+        unsigned xc = ((unsigned)f4) & 31;
+        while (produced < total) {
+            unsigned long* t2 = pt->t64K + ((prev & 0xFF) << 8);
+            unsigned long v = 0;
+            int node = 1;
+            int bi;
+            for (bi = 0; bi < 8; bi++) {
+                unsigned long mixed, bound;
+                unsigned long a, b;
+                int bit;
+                GCA_RANGE_NORMALIZE_LOCAL(code, range, buf, p, end);
+                mixed = (t1[node] + t2[node]) >> 1;
+                bound = (range >> 12) * mixed;
+                if (code < bound) {
+                    range = bound;
+                    a = t1[node]; t1[node] = a + ((0x1000UL - a) >> sc);
+                    b = t2[node]; t2[node] = b + ((0x1000UL - b) >> xc);
+                    bit = 0;
+                } else {
+                    code -= bound;
+                    range -= bound;
+                    a = t1[node]; t1[node] = a - (a >> sc);
+                    b = t2[node]; t2[node] = b - (b >> xc);
+                    bit = 1;
+                }
+                node = bit + node * 2;
+                v = bit + v * 2;
+            }
+            {
+                unsigned sym = (unsigned)v & 0xFF;
+                if (produced < total)
+                    out[produced++] = (unsigned char)sym;
+                prev = sym;
+            }
+        }
+        rc.code = code; rc.range = range; rc.buf = buf;
+        st->pos = p;
+        return 1;
+    }
     for (;;) {
         int idx;
         unsigned sym;
@@ -89,11 +138,11 @@ int GcaStages::variableDecode(unsigned char* out, GcaMemStream* stream,
                 sym = (unsigned)idx & 0xFF;
             }
             if (len > 0) {
-                int run = len + 1;
-                while (run > 0 && produced < total) {
-                    out[produced++] = (unsigned char)sym;
-                    run--;
-                }
+                unsigned long run = ((unsigned long)len + 1);
+                if (run > (total - produced))
+                    run = (total - produced);
+                memset(out + produced, (int)(sym & 0xFF), (size_t)run);
+                produced += run;
             } else {
                 if (produced < total) out[produced++] = (unsigned char)sym;
             }
@@ -144,11 +193,11 @@ int GcaStages::runLengthDecode(unsigned char* out, GcaMemStream* stream,
         for (k = (int)mi; k > 0; k--) mtf[k] = mtf[k - 1];
         mtf[0] = (unsigned char)sym;
         if (len >= 0) {
-            int run = len + 1;
-            while (run > 0 && produced < size) {
-                out[produced++] = (unsigned char)sym;
-                run--;
-            }
+            unsigned long run = ((unsigned long)len + 1);
+            if (run > (size - produced))
+                run = (size - produced);
+            memset(out + produced, (int)(sym & 0xFF), (size_t)run);
+            produced += run;
         }
     }
     return 1;
@@ -177,12 +226,17 @@ int GcaStages::iterationDecode(unsigned char* out, const unsigned char* lit,
         int k;
         if (v < 0)
             return 0;
-        for (k = 0; k < v && outPos < total; k++) {
-            unsigned char b = lit[litPos++];
-            out[outPos] = b;
-            hist[(rolling & 0xFFFF)] = (unsigned long)outPos;
-            rolling = ((rolling & 0xFF) << 8) | b;
-            outPos++;
+        {
+            int count = v;
+            if (count > total - outPos)
+                count = total - outPos;
+            for (k = 0; k < count; k++) {
+                unsigned char b = lit[litPos++];
+                out[outPos] = b;
+                hist[(rolling & 0xFFFF)] = (unsigned long)outPos;
+                rolling = ((rolling & 0xFF) << 8) | b;
+                outPos++;
+            }
         }
         if (outPos >= total)
             break;
