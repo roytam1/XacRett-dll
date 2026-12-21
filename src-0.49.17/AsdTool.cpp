@@ -25,6 +25,7 @@ bool CAsdTool::Extract( const char* fname,const char* ddir )
 	// 開く
 	FILE* asd = fopen( fname, "rb" );
 	if( !asd ) return false;
+	setvbuf( asd, NULL, _IOFBF, 65536 );
 
 	// the version byte follows the "ASD" magic: '1' = 0.1.x (LZSS),
 	// '2' = 0.2.x (LZ77 + dual adaptive Huffman)
@@ -144,6 +145,7 @@ bool CAsdTool::Extract( const char* fname,const char* ddir )
 		// 出力先ファイルを開く
 		char* cn = kiutil::pathMake( outname );
 		FILE* out = fopen( cn, "wb" );
+		if( out ) setvbuf( out, NULL, _IOFBF, 32768 );
 
 		// 展開処理
 		fseek( asd, data_pos, SEEK_SET );
@@ -180,34 +182,75 @@ const int ASD20_MAX_FILES = 65536;
 
 struct Asd20Bits {
 	FILE* f;
-	int rack, mask;
-	void init( FILE* fp )	{ f=fp; rack=0; mask=0x80; }
-	int bit() {
-		if( mask==0x80 ) {
-			int c = fgetc(f);
-			if( c==EOF ) return -1;
-			rack = c;
+	unsigned char buf[32768];
+	int pos, len;
+	bool eof;
+	unsigned long bitbuf;
+	int bitcount;
+	void init( FILE* fp ) {
+		f = fp; pos = 0; len = 0; eof = false; bitbuf = 0; bitcount = 0;
+	}
+	int getbyte() {
+		if( pos >= len ) {
+			if( eof ) return -1;
+			len = (int)fread( buf, 1, sizeof(buf), f );
+			pos = 0;
+			if( len <= 0 ) { len = 0; eof = true; return -1; }
 		}
-		int v = (rack & mask) ? 1 : 0;
-		mask >>= 1;
-		if( !mask ) mask = 0x80;
-		return v;
+		return (int)buf[pos++];
+	}
+	unsigned long peek( int n, int* avail ) {
+		unsigned long mask;
+		int have;
+		while( bitcount < n ) {
+			int c = getbyte();
+			if( c < 0 ) break;
+			bitbuf = (bitbuf << 8) | (unsigned long)(unsigned char)c;
+			bitcount += 8;
+		}
+		have = bitcount;
+		if( avail ) *avail = (have < n) ? have : n;
+		mask = (1UL << n) - 1UL;
+		if( have >= n ) return (bitbuf >> (have - n)) & mask;
+		return (bitbuf << (n - have)) & mask;
+	}
+	void consume( int n ) { bitcount -= n; }
+	int bit() {
+		if( bitcount == 0 ) {
+			int c = getbyte();
+			if( c < 0 ) return -1;
+			bitbuf = (unsigned long)(unsigned char)c;
+			bitcount = 8;
+		}
+		bitcount--;
+		return (int)((bitbuf >> bitcount) & 1UL);
 	}
 	long bits( int n ) {
-		long v = 0;
-		for( int i=0; i<n; i++ ) {
-			int c = bit();
-			if( c<0 ) return -1;
-			v = (v<<1) | c;
+		int avail;
+		unsigned long v;
+		if( n <= 0 ) return 0;
+		if( n <= 24 ) {
+			v = peek( n, &avail );
+			if( avail < n ) return -1;
+			consume( n );
+			return (long)v;
 		}
-		return v;
+		{
+			long hi = bits( n - 24 );
+			long lo;
+			if( hi < 0 ) return -1;
+			lo = bits( 24 );
+			if( lo < 0 ) return -1;
+			return (hi << 24) | lo;
+		}
 	}
 };
 
 // adaptive two-tree Huffman, exactly as the reference decoder does it.
-// from_tree is not kept: only the encoder uses it.
 struct Asd20Huff {
 	int n;
+	int lutBits;
+	int lut[2048];
 	unsigned long count[ASD20_MAX_CODES*2];
 	int high[ASD20_MAX_CODES];
 	int low[ASD20_MAX_CODES];
@@ -216,35 +259,119 @@ struct Asd20Huff {
 	unsigned long huffCounter, scaleCounter;
 };
 
-int asd20_lowerst( Asd20Huff* h ) {
-	int i, lowerst = 0;
-	unsigned long val = 0xFFFFFFFFul;
-	for( i=0; i<h->n*2; i++ ) {
-		if( h->counted[i]==0 && h->count[i]!=0 && h->count[i]<val ) {
-			val = h->count[i];
-			lowerst = i;
+#define ASD20_HUFF_MAX 1024
+
+// The original builder selected the two lowest counts by scanning the
+// whole array on every merge (O(N^2)).  Sorting the leaves by count
+// (stable radix sort, so ties keep the lower index) and merging them
+// with the implicitly sorted parent queue gives the exact same tree,
+// including the lowest-index tie break, in O(N log N).
+static void asd20_build_lut( Asd20Huff* h ) {
+	int node_stack[128], depth_stack[128], prefix_stack[128];
+	int sp = 0;
+	node_stack[0] = (h->n * 2) - 2;
+	depth_stack[0] = 0;
+	prefix_stack[0] = 0;
+	sp = 1;
+	while( sp > 0 ) {
+		int node, depth, prefix;
+		sp--;
+		node = node_stack[sp];
+		depth = depth_stack[sp];
+		prefix = prefix_stack[sp];
+		if( node < h->n ) {
+			int entry = (node << 8) | depth;
+			int bits = h->lutBits - depth;
+			int base = prefix << bits;
+			int cnt = 1 << bits;
+			int i;
+			for( i=0; i<cnt; i++ ) h->lut[base + i] = entry;
+		} else if( depth == h->lutBits ) {
+			h->lut[prefix] = node << 8;
+		} else {
+			int m = node - h->n;
+			node_stack[sp] = h->low[m];
+			depth_stack[sp] = depth + 1;
+			prefix_stack[sp] = prefix << 1;
+			sp++;
+			node_stack[sp] = h->high[m];
+			depth_stack[sp] = depth + 1;
+			prefix_stack[sp] = (prefix << 1) | 1;
+			sp++;
 		}
 	}
-	return lowerst;
 }
 
 void asd20_build( Asd20Huff* h ) {
-	int i, j, counts = h->n, root = h->n;
-	unsigned long k;
-	for( i=0; i<h->n*2; i++ ) h->counted[i] = 0;
-	for( i=h->n; i<h->n*2; i++ ) h->count[i] = 0;
-	while( counts>1 ) {
-		i = asd20_lowerst(h);
-		k = h->count[i];
-		h->counted[i] = 1;
-		j = asd20_lowerst(h);
-		h->count[root] = h->count[j] + k;
-		h->counted[j] = 1;
-		h->low[root-h->n] = i;
-		h->high[root-h->n] = j;
-		root++;
-		counts--;
+	int order[ASD20_HUFF_MAX], tmpbuf[ASD20_HUFF_MAX], bin[256];
+	int *src, *dst;
+	int n = h->n;
+	int i, pass, passes, shift, sum, b, idx, nbins;
+	int li, pi, root_node, leaf_idx;
+	unsigned long leaf_cnt, k, pc, maxc, m;
+
+	for( i=0; i<n*2; i++ ) h->counted[i] = 0;
+	for( i=n; i<n*2; i++ ) h->count[i] = 0;
+
+	maxc = 0;
+	for( i=0; i<n; i++ ) {
+		order[i] = i;
+		if( h->count[i] > maxc ) maxc = h->count[i];
 	}
+	passes = 1;
+	m = maxc >> 8;
+	while( m != 0 && passes < 4 ) { passes++; m >>= 8; }
+	src = order; dst = tmpbuf;
+	for( pass=0; pass<passes; pass++ ) {
+		shift = pass * 8;
+		nbins = (passes == 1) ? (int)maxc + 1 : 256;
+		for( i=0; i<nbins; i++ ) bin[i] = 0;
+		for( i=0; i<n; i++ ) bin[(h->count[src[i]] >> shift) & 0xFF]++;
+		sum = 0;
+		for( i=0; i<nbins; i++ ) {
+			b = bin[i]; bin[i] = sum; sum += b;
+		}
+		for( i=0; i<n; i++ ) {
+			idx = src[i];
+			dst[bin[(h->count[idx] >> shift) & 0xFF]++] = idx;
+		}
+		if( dst == order ) { src = order; dst = tmpbuf; }
+		else { src = tmpbuf; dst = order; }
+	}
+
+	li = 0; pi = n; root_node = n;
+	leaf_idx = src[0]; leaf_cnt = h->count[leaf_idx];
+	while( root_node < (n * 2 - 1) ) {
+		int si, sj;
+		pc = (pi < root_node) ? h->count[pi] : 0;
+		if( (leaf_idx >= 0) && ((pi >= root_node) ||
+			(leaf_cnt < pc) ||
+			((leaf_cnt == pc) && (leaf_idx < pi))) ) {
+			si = leaf_idx;
+			li++;
+			if( li < n ) { leaf_idx = src[li]; leaf_cnt = h->count[leaf_idx]; }
+			else leaf_idx = -1;
+		} else {
+			si = pi++;
+		}
+		k = h->count[si];
+		pc = (pi < root_node) ? h->count[pi] : 0;
+		if( (leaf_idx >= 0) && ((pi >= root_node) ||
+			(leaf_cnt < pc) ||
+			((leaf_cnt == pc) && (leaf_idx < pi))) ) {
+			sj = leaf_idx;
+			li++;
+			if( li < n ) { leaf_idx = src[li]; leaf_cnt = h->count[leaf_idx]; }
+			else leaf_idx = -1;
+		} else {
+			sj = pi++;
+		}
+		h->count[root_node] = h->count[sj] + k;
+		h->low[root_node - n] = si;
+		h->high[root_node - n] = sj;
+		root_node++;
+	}
+	asd20_build_lut( h );
 }
 
 void asd20_rescale( Asd20Huff* h ) {
@@ -256,12 +383,36 @@ void asd20_rescale( Asd20Huff* h ) {
 }
 
 int asd20_get( Asd20Huff* h, Asd20Bits* br ) {
-	int node = h->n*2 - 2;
+	int avail, entry, len, node;
+	unsigned long bits;
+	bits = br->peek( h->lutBits, &avail );
+	entry = h->lut[(int)bits];
+	len = entry & 0xFF;
+	if( len != 0 ) {
+		if( len > avail ) return -1;
+		br->consume( len );
+		node = entry >> 8;
+		h->count[node]++;
+		h->huffCounter++;
+		h->scaleCounter++;
+		if( h->huffCounter > h->rehuff ) {
+			asd20_build(h);
+			h->huffCounter = 0;
+		}
+		if( h->scaleCounter > h->rescale ) {
+			h->scaleCounter = 0;
+			asd20_rescale(h);
+		}
+		return node;
+	}
+	node = entry >> 8;
+	if( avail < h->lutBits ) return -1;
+	br->consume( h->lutBits );
 	for(;;) {
 		int c = br->bit();
-		if( c<0 ) return -1;
-		if( c==1 ) node = h->high[node-h->n];
-		else       node = h->low[node-h->n];
+		if( c < 0 ) return -1;
+		if( c == 1 ) node = h->high[node - h->n];
+		else         node = h->low[node - h->n];
 		if( node < h->n ) {
 			h->count[node]++;
 			h->huffCounter++;
@@ -413,7 +564,9 @@ bool CAsdTool::Extract20( FILE* asd )
 	trees = (Asd20Huff*)malloc(sizeof(Asd20Huff)*2);
 	if( !trees ) goto cleanup;
 	trees[0].n = litCodes;
+	trees[0].lutBits = 11;
 	trees[1].n = offCodes;
+	trees[1].lutBits = 8;
 	for( k=0; k<litCodes; k++ ) trees[0].count[k] = 1;
 	trees[0].rehuff  = (unsigned long)litCodes * litRehuff;
 	trees[0].rescale = (unsigned long)litCodes * litRescale;
@@ -494,11 +647,11 @@ bool CAsdTool::Extract20( FILE* asd )
 			}
 			if( done ) break;
 			if( isCopy )
-				c = win[(bpos + winSize - pos - 3) % winSize];
+				c = win[(bpos + winSize - pos - 3) & (winSize - 1)];
 			o.blk[o.blkn++] = c;
 			if( o.blkn == sizeof(o.blk) ) asd20_flush( &o );
 			win[bpos] = c;
-			bpos = (bpos+1) % winSize;
+			bpos = (bpos+1) & (winSize - 1);
 			fcount++;
 			decoded++;
 		}
@@ -539,9 +692,18 @@ bool CAsdTool::expand_data( FILE* in, FILE* out, unsigned long len )
 		// バッファに残ってる物を出力
 		while( len && wptr != xptr )
 		{
-			if( out )
-				fputc( buf[wptr], out );
-			incr( wptr ), len--;
+			unsigned long avail = (unsigned long)((xptr - wptr) & 0xfff);
+			unsigned long take = (len < avail) ? len : avail;
+			if( out && take )
+			{
+				unsigned long first = (unsigned long)(4096 - wptr);
+				if( first > take ) first = take;
+				fwrite( buf + wptr, 1, (size_t)first, out );
+				if( take > first )
+					fwrite( buf, 1, (size_t)(take - first), out );
+			}
+			wptr = (wptr + (int)take) & 0xfff;
+			len -= take;
 		}
 		if( len==0 )
 			return false;

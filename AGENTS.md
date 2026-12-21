@@ -2689,6 +2689,35 @@ only, magic only, bad version byte, `buffer_bits` overflow (refused
 before any big allocation), a flipped payload bit (caught by the CRC),
 trailing garbage (ignored, as the reference does).
 
+## ASD decoder speed sync (asd_015/asd_src, 2026-12-22)
+
+Ported the decoder-side speed changes from `asd_015` `0e78afb` and `asd_src`
+`c47cebc` into `AsdTool.cpp`; encoder and ratio commits were not taken.
+
+- ASD 0.1.x: the archive input gets a 64 KB stdio buffer, each output file a
+  32 KB buffer, and `expand_data` flushes the 4 KB ring in contiguous
+  `fwrite` runs instead of one `fputc` per byte.  The provider still does not
+  verify the 0.1.x CRC (same deliberate pre-existing behaviour).  The
+  reference `AsdReader`/slicing CRC were not needed for that path.
+- ASD 0.2.x: `Asd20Bits` now has its own 32 KB input buffer and a 32-bit bit
+  accumulator with `peek`/`consume`/`bits`, so Huffman and raw extra bits are
+  not read one bit at a time through `fgetc`.  `Asd20Huff` has an 11-bit
+  literal and 8-bit offset lookup table built from the tree; `asd20_build`
+  uses the reference sorted-leaf + parent-queue `O(N log N)` builder with the
+  same lowest-index tie break as the old scan, and `asd20_get` takes the LUT
+  fast path with the bit-by-bit tree walk as fallback.  The window index uses
+  the power-of-two mask instead of `%`; the existing 16 KB output block and
+  zlib CRC-32 are retained.
+
+Verified old vs new DLL byte-exact on 147 ASD archive cases (the 3 tracked
+`fixtures/asd` archives plus 144 across the `asd_015`/`asd_src`/TEMP corpora; 0.1.x and
+0.2.x, including rehuff/rescale-heavy large files), 80 truncated/flipped/
+random malformed inputs with no crash or hang, VC4 and Win64 fixture output
+identical to VC6, and clean VC6/VC4/Win64 compile/link.  VC6 timings old ->
+new: `multi.asd` 0.075 -> 0.018 s, `base_default.asd` 0.131 -> 0.081 s,
+`big_bdefault.asd` 1.235 -> 0.615 s; the 0.1.x fixture `LICENCE-015.asd`
+0.015 -> 0.011 s.
+
 ## LZH: the -lz5- initial history buffer (upstream lhasa 37a20c6)
 
 `CLzhDecoder2` (our own port of "LHa for UNIX 1.14d") handles -lz5-,
