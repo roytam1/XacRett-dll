@@ -5082,3 +5082,35 @@ advice that the fix belongs in the host -- that paragraph was written
 before the decision.  The load-bearing rule is that the host and the DLL
 use the SAME packing; the crash came from them differing, not from either
 particular choice.  Keep both sides packed.
+
+## BriefLZ (.blz): header endianness fix (BriefLZ 1.00 blzpack)
+
+`blzpack` (BriefLZ 1.00, source in the workarea `../BriefLZ`, never
+vendored) writes each 56 KiB block as a 24-byte header of six native
+little-endian 32-bit fields: magic `0x1A7A6C62` (bytes `62 6C 7A 1A`,
+ASCII `"blz\x1A"`), version `1`, packed size, packed CRC-32, depacked
+size, depacked CRC-32.  The provider's `get_uint32()` in `BlzTool.cpp`
+and `OpenArchive/OpenBlz.cpp` was big-endian, and its magic constant
+was byte-swapped to `0x626C7A1A` so the magic test accidentally matched.
+Every real BriefLZ stream then read version `0x01000000` and was
+rejected (`type=0`), for listing and extraction alike; official 0.49.17
+has the same bug and also fails (`type=0`, `open failed`).  This is a
+deliberate divergence fix: both `get_uint32()` implementations now read
+little-endian and the magic check compares `0x1A7A6C62`, so listing
+shows the real LE sizes/CRC and extraction accepts real archives.
+
+Also hardened while there: `Check` requires `fsize >= 24`; `blz_depack`
+takes the packed size and bounds all bit/tag reads, literal reads,
+match distances and output length (returning 0 on malformed streams);
+and `Extract` deletes the partial output when a block fails validation,
+CRC or decode.  Existing valid streams decode identically.
+
+Verified with `blzpack.blz` in the workarea root (53248 bytes,
+sha256 `ee93c9aee73bc0c04478518482849a2054c309a136a83c39b052dd9e0e6acaa1`,
+byte-identical to the reference `blzpack.exe d` and a Python oracle),
+listing `blzpack orig=53248 comp=28967 crc=E35ED83A mode=BLZ`, six
+fresh reference-generated archives (1 B..135 KB, single- and multi-block,
+including a 2-block incompressible file), the existing temp BLZ
+fixtures, and 13 truncated/corrupt/header negatives (no output, no
+crash, no hang).  VC6 full build 0 FAIL; VC4 DLL and Win64 DLL both
+list and extract the sample byte-exactly.

@@ -44,8 +44,8 @@ bool COpenBlz::FindNext(INDIVIDUALINFO *lpSubInfo)
 
 unsigned long COpenBlz::get_uint32(const byte *p)
 {
-    return ((unsigned long) octet(p[0]) << 24) |
-           ((unsigned long) octet(p[1]) << 16) |
-           ((unsigned long) octet(p[2]) <<  8) |
-           ((unsigned long) octet(p[3])      );
+    return ((unsigned long) octet(p[3]) << 24) |
+           ((unsigned long) octet(p[2]) << 16) |
+           ((unsigned long) octet(p[1]) <<  8) |
+           ((unsigned long) octet(p[0])      );
 }

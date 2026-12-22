@@ -48,6 +48,8 @@ private:
 	typedef struct {
 	   const unsigned char *source;
 	   unsigned char *destination;
+	   const unsigned char *source_end;
+	   int error;
 	   unsigned int tag;
 	   unsigned int bitcount;
 	} BLZDEPACKDATA;
@@ -60,7 +62,8 @@ private:
 	static unsigned int blz_getgamma(BLZDEPACKDATA *ud);
 	unsigned int blz_depack(const void *source,
                               void *destination,
-                              unsigned int depacked_length);
+                              unsigned int depacked_length,
+                              unsigned int packed_length);
 	unsigned int blz_crc32(const void *source,
                              unsigned int length,
                              unsigned int initial_crc32);

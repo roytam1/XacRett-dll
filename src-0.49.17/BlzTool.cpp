@@ -33,7 +33,8 @@ typedef unsigned char byte;
 bool CBlzTool::Check( const char* fname, unsigned long fsize )
 {
 	const unsigned char* header = CTool::common_buf;
-	if (get_uint32(header + 0*4) != 0x626C7A1Aul   || /* "blz\x1A" */
+	if (fsize < HEADER_SIZE) return false;
+	if (get_uint32(header + 0*4) != 0x1A7A6C62ul   || /* "blz\x1A" */
             get_uint32(header + 1*4) != 1              ||
             get_uint32(header + 2*4) > blz_max_packed_size(BLOCK_SIZE) ||
             get_uint32(header + 4*4) > BLOCK_SIZE)
@@ -106,7 +107,7 @@ bool CBlzTool::Extract( const char* packedname, const char* ddir )
         size_t hdr_packedsize, hdr_depackedsize, depackedsize;
 
         /* verify values in header */
-        if (get_uint32(header + 0*4) != 0x626C7A1Aul   || /* "blz\x1A" */
+        if (get_uint32(header + 0*4) != 0x1A7A6C62ul   || /* "blz\x1A" */
             get_uint32(header + 1*4) != 1              ||
             get_uint32(header + 2*4) > max_packed_size ||
             get_uint32(header + 4*4) > BLOCK_SIZE)
@@ -134,7 +135,7 @@ bool CBlzTool::Extract( const char* packedname, const char* ddir )
         }
 
         /* decompress data */
-        depackedsize = blz_depack(packed, data, hdr_depackedsize);
+        depackedsize = blz_depack(packed, data, hdr_depackedsize, (unsigned int) hdr_packedsize);
 
         /* check for decompression error */
         if (depackedsize != hdr_depackedsize)
@@ -163,6 +164,7 @@ endline:
     /* close files */
     fclose(packedfile);
     fclose(newfile);
+    if (!ret) DeleteFile(newname);
 
     /* free memory */
     free(packed);
@@ -200,10 +202,10 @@ unsigned int CBlzTool::blz_crc32(const void *source,
 }
 unsigned long CBlzTool::get_uint32(const byte *p)
 {
-    return ((unsigned long) octet(p[0]) << 24) |
-           ((unsigned long) octet(p[1]) << 16) |
-           ((unsigned long) octet(p[2]) <<  8) |
-           ((unsigned long) octet(p[3])      );
+    return ((unsigned long) octet(p[3]) << 24) |
+           ((unsigned long) octet(p[2]) << 16) |
+           ((unsigned long) octet(p[1]) <<  8) |
+           ((unsigned long) octet(p[0])      );
 }
 unsigned int CBlzTool::blz_max_packed_size(unsigned int length)
 {
@@ -218,6 +220,11 @@ int CBlzTool::blz_getbit(BLZDEPACKDATA *ud)
    if (!ud->bitcount--)
    {
       /* load next tag */
+      if (ud->source_end - ud->source < 2)
+      {
+         ud->error = 1;
+         return 0;
+      }
       ud->tag = ud->source[0] + ((unsigned int)ud->source[1] << 8);
       ud->source += 2;
       ud->bitcount = 15;
@@ -237,6 +244,7 @@ unsigned int CBlzTool::blz_getgamma(BLZDEPACKDATA *ud)
    /* input gamma2-encoded bits */
    do {
       result = (result << 1) + blz_getbit(ud);
+      if (ud->error) break;
    } while (blz_getbit(ud));
 
    return (result);
@@ -244,23 +252,27 @@ unsigned int CBlzTool::blz_getgamma(BLZDEPACKDATA *ud)
 
 unsigned int CBlzTool::blz_depack(const void *source,
                               void *destination,
-                              unsigned int depacked_length)
+                              unsigned int depacked_length,
+                              unsigned int packed_length)
 {
    BLZDEPACKDATA ud;
    unsigned int length = 1;
 
    /* check for length == 0 */
    if (depacked_length == 0) return 0;
+   if (packed_length == 0) return 0;
 
    ud.source = (const unsigned char *)source;
+   ud.source_end = ud.source + packed_length;
    ud.destination = (unsigned char *)destination;
+   ud.error = 0;
    ud.bitcount = 0;
 
    /* first byte verbatim */
    *ud.destination++ = *ud.source++;
 
    /* main decompression loop */
-   while (length < depacked_length)
+   while (length < depacked_length && !ud.error)
    {
       if (blz_getbit(&ud))
       {
@@ -268,12 +280,23 @@ unsigned int CBlzTool::blz_depack(const void *source,
 	 unsigned int len = blz_getgamma(&ud) + 2;
 	 unsigned int pos = blz_getgamma(&ud) - 2;
 
+	 if (ud.error) break;
+	 if (ud.source >= ud.source_end)
+	 {
+	    ud.error = 1;
+	    break;
+	 }
 	 pos = (pos << 8) + *ud.source++ + 1;
 
 	 /* copy match */
+	 if (pos == 0 || pos > length || len > depacked_length - length)
+	 {
+	    ud.error = 1;
+	    break;
+	 }
 	 {
 	    const unsigned char *ppos = ud.destination - pos;
-	    int i;
+	    unsigned int i;
 	    for (i = len; i > 0; --i) *ud.destination++ = *ppos++;
 	 }
 
@@ -281,12 +304,21 @@ unsigned int CBlzTool::blz_depack(const void *source,
 
       } else {
 
+	 if (ud.error) break;
+	 if (ud.source >= ud.source_end || length >= depacked_length)
+	 {
+	    ud.error = 1;
+	    break;
+	 }
+
 	 /* copy literal */
 	 *ud.destination++ = *ud.source++;
 
 	 length++;
       }
    }
+
+   if (ud.error) return 0;
 
    /* return decompressed length */
    return length;
