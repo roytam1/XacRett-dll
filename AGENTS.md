@@ -5083,34 +5083,44 @@ before the decision.  The load-bearing rule is that the host and the DLL
 use the SAME packing; the crash came from them differing, not from either
 particular choice.  Keep both sides packed.
 
-## BriefLZ (.blz): header endianness fix (BriefLZ 1.00 blzpack)
+## BriefLZ (.blz): BriefLZ 1.00 and 1.30 support
 
-`blzpack` (BriefLZ 1.00, source in the workarea `../BriefLZ`, never
-vendored) writes each 56 KiB block as a 24-byte header of six native
-little-endian 32-bit fields: magic `0x1A7A6C62` (bytes `62 6C 7A 1A`,
-ASCII `"blz\x1A"`), version `1`, packed size, packed CRC-32, depacked
-size, depacked CRC-32.  The provider's `get_uint32()` in `BlzTool.cpp`
-and `OpenArchive/OpenBlz.cpp` was big-endian, and its magic constant
-was byte-swapped to `0x626C7A1A` so the magic test accidentally matched.
-Every real BriefLZ stream then read version `0x01000000` and was
-rejected (`type=0`), for listing and extraction alike; official 0.49.17
-has the same bug and also fails (`type=0`, `open failed`).  This is a
-deliberate divergence fix: both `get_uint32()` implementations now read
-little-endian and the magic check compares `0x1A7A6C62`, so listing
-shows the real LE sizes/CRC and extraction accepts real archives.
+`blzpack` has two block layouts, both with a 24-byte header starting with
+magic bytes `62 6C 7A 1A` and version 1:
 
-Also hardened while there: `Check` requires `fsize >= 24`; `blz_depack`
-takes the packed size and bounds all bit/tag reads, literal reads,
-match distances and output length (returning 0 on malformed streams);
-and `Extract` deletes the partial output when a block fails validation,
-CRC or decode.  Existing valid streams decode identically.
+- **BriefLZ 1.00** (`blzpack.blz`): all six 32-bit fields are
+  little-endian, so the magic numeric value is `0x1A7A6C62`; blocks are
+  the fixed 56 KiB size; both block CRCs are always present.
+- **BriefLZ 1.30** (`blzpack130.blz`): fields are big-endian (network
+  order), so the magic numeric value is `0x626C7A1A`; default block size
+  is 1 MiB (configurable with `-b`); the two CRC fields are `0` (absent)
+  unless `-c` is used, and a nonzero CRC is verified.
 
-Verified with `blzpack.blz` in the workarea root (53248 bytes,
-sha256 `ee93c9aee73bc0c04478518482849a2054c309a136a83c39b052dd9e0e6acaa1`,
-byte-identical to the reference `blzpack.exe d` and a Python oracle),
-listing `blzpack orig=53248 comp=28967 crc=E35ED83A mode=BLZ`, six
-fresh reference-generated archives (1 B..135 KB, single- and multi-block,
-including a 2-block incompressible file), the existing temp BLZ
-fixtures, and 13 truncated/corrupt/header negatives (no output, no
-crash, no hang).  VC6 full build 0 FAIL; VC4 DLL and Win64 DLL both
-list and extract the sample byte-exactly.
+The provider originally read big-endian fields unconditionally with a
+fixed 56 KiB buffer and unconditional CRC checks, so 1.30 archives with
+larger blocks or without checksums failed.  Our earlier 1.00 fix switched
+only to little-endian, which broke 1.30.  `BlzTool.cpp` now auto-detects
+the version word byte order (`01 00 00 00` = 1.00, `00 00 00 01` = 1.30)
+in both extraction and `OpenBlz.cpp` listing, reads fields accordingly,
+and caps blocks at 56 KiB for 1.00 and 256 MiB for 1.30.  Blocks are
+allocated dynamically per header, so multi-block archives (including
+default 1 MiB 1.30 blocks and `-b` sizes) work.  A zero CRC is treated
+as absent only in 1.30, matching the reference `-c` semantics.  Both
+formats share the same compressed bitstream; our bounded `blz_depack`
+decodes both (the 1.30 trailing delimiter is simply past the target
+length), still deleting the partial output on any header, CRC or decode
+failure.  Official 0.49.17 fails both the 1.00 sample (LE version) and
+the 1.30 sample (69 KiB block over its 56 KiB limit); this is a
+deliberate divergence fix.
+
+Verified: `blzpack.blz` (1.00, 53248 B, sha256 `ee93c9ae...`) and
+`blzpack130.blz` (1.30, 69632 B, sha256 `2ab01203...`) extract
+byte-exactly against the reference `blzpack.exe` and Python oracles;
+listings show `blzpack orig=53248 comp=28967 crc=E35ED83A` and
+`blzpack130 orig=69632 comp=38649 crc=00000000`; fresh 1.30 archives
+cover `-c`, `-1`/`-9`, `-b 64k`, `-b 2m`, default 1 MiB multi-block
+(3 blocks over 3,040,000 bytes) and a no-checksum sample; fresh 1.00
+reference archives still pass; CRC-corrupt, truncated, malformed-version
+and oversized-header negatives write nothing with no crash or hang.
+VC6 full build 0 FAIL; VC4 DLL and Win64 DLL both list and extract the
+1.00 and 1.30 samples and the large multi-block archive byte-exactly.

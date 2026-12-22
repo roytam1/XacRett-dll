@@ -53,10 +53,19 @@ private:
 	   unsigned int tag;
 	   unsigned int bitcount;
 	} BLZDEPACKDATA;
+
+	typedef struct {
+	   int big_endian;
+	   unsigned long packedsize;
+	   unsigned long packedcrc;
+	   unsigned long depackedsize;
+	   unsigned long depackedcrc;
+	} BLZHEADER;
 	
 	static const unsigned int blz_crctab_n[16];
 
-	static unsigned long get_uint32(const byte *p);
+	static unsigned long get_uint32(const byte *p, int big_endian);
+	static bool parse_header(const byte *header, unsigned long fsize, BLZHEADER *info);
 	static unsigned int blz_max_packed_size(unsigned int length);
 	static int blz_getbit(BLZDEPACKDATA *ud);
 	static unsigned int blz_getgamma(BLZDEPACKDATA *ud);

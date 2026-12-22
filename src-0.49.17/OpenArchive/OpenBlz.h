@@ -13,7 +13,7 @@ public: //-- COpenArchive 共通インターフェイス -----------
 	bool FindFirst(INDIVIDUALINFO *lpSubInfo);
 	bool FindNext(INDIVIDUALINFO *lpSubInfo);
 private:
-	unsigned long get_uint32(const byte *p);
+	unsigned long get_uint32(const byte *p, int big_endian);
 };
 
 #endif

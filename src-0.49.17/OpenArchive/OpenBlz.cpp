@@ -21,11 +21,21 @@ bool COpenBlz::FindFirst(INDIVIDUALINFO *lpSubInfo)
 	lstrcpy(lpSubInfo->szAttribute ,"A---");//‰½‚©“ä^^;
 
 	unsigned char* buf=COpenBlz::common_buf;
-	fread( buf,1,30,fp);
+	int big_endian;
+	if (fread( buf,1,24,fp) != 24) return false;
+	if (buf[0] != 0x62 || buf[1] != 0x6C ||
+	    buf[2] != 0x7A || buf[3] != 0x1A)
+		return false;
+	if (get_uint32(buf + 1*4, 0) == 1)
+		big_endian = 0;
+	else if (get_uint32(buf + 1*4, 1) == 1)
+		big_endian = 1;
+	else
+		return false;
 
-	lpSubInfo->dwCompressedSize=get_uint32(buf + 2*4);
-	lpSubInfo->dwOriginalSize=get_uint32(buf + 4*4);
-	lpSubInfo->dwCRC=get_uint32(buf + 4*5);
+	lpSubInfo->dwCompressedSize=get_uint32(buf + 2*4, big_endian);
+	lpSubInfo->dwOriginalSize=get_uint32(buf + 4*4, big_endian);
+	lpSubInfo->dwCRC=get_uint32(buf + 4*5, big_endian);
 
 	double tmp1 = (double)lpSubInfo->dwOriginalSize;
 	double tmp2 = (double)lpSubInfo->dwCompressedSize;
@@ -42,8 +52,15 @@ bool COpenBlz::FindNext(INDIVIDUALINFO *lpSubInfo)
 	return false;
 }
 
-unsigned long COpenBlz::get_uint32(const byte *p)
+unsigned long COpenBlz::get_uint32(const byte *p, int big_endian)
 {
+    if (big_endian)
+    {
+        return ((unsigned long) octet(p[0]) << 24) |
+               ((unsigned long) octet(p[1]) << 16) |
+               ((unsigned long) octet(p[2]) <<  8) |
+               ((unsigned long) octet(p[3])      );
+    }
     return ((unsigned long) octet(p[3]) << 24) |
            ((unsigned long) octet(p[2]) << 16) |
            ((unsigned long) octet(p[1]) <<  8) |

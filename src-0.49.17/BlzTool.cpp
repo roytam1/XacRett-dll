@@ -7,6 +7,8 @@
  * The block-size used to process data.
  */
 #define BLOCK_SIZE (56u*1024u)
+/* BriefLZ 1.30 default block size is 1 MiB; cap accepted blocks for safety. */
+#define MAX_BLOCK_SIZE (256u*1024u*1024u)
 
 /*
  * The size of the block header.
@@ -32,17 +34,8 @@ typedef unsigned char byte;
 
 bool CBlzTool::Check( const char* fname, unsigned long fsize )
 {
-	const unsigned char* header = CTool::common_buf;
-	if (fsize < HEADER_SIZE) return false;
-	if (get_uint32(header + 0*4) != 0x1A7A6C62ul   || /* "blz\x1A" */
-            get_uint32(header + 1*4) != 1              ||
-            get_uint32(header + 2*4) > blz_max_packed_size(BLOCK_SIZE) ||
-            get_uint32(header + 4*4) > BLOCK_SIZE)
-    {
-        //printf("ERR: invalid header in compressed file\n");
-        return false;
-    }
-	return true;
+    BLZHEADER info;
+    return parse_header(CTool::common_buf, fsize, &info);
 }
 
 bool CBlzTool::Extract( const char* packedname, const char* ddir )
@@ -55,18 +48,8 @@ bool CBlzTool::Extract( const char* packedname, const char* ddir )
     unsigned int counter = 0;
 	char newname[MAX_PATH];
 
-    byte *data, *packed;
-    size_t max_packed_size;
-
-    max_packed_size = blz_max_packed_size(BLOCK_SIZE);
-
-    /* allocate memory */
-    if ((data   = (byte *) malloc(BLOCK_SIZE))      == NULL ||
-        (packed = (byte *) malloc(max_packed_size)) == NULL)
-    {
-        //printf("ERR: not enough memory\n");
-        return false;
-    }
+    byte *data = NULL, *packed = NULL;
+    size_t data_cap = 0, packed_cap = 0;
 
     /* open input file */
     if ((packedfile = fopen(packedname, "rb")) == NULL)
@@ -105,37 +88,60 @@ bool CBlzTool::Extract( const char* packedname, const char* ddir )
     while (fread(header, 1, sizeof(header), packedfile) == sizeof(header))
     {
         size_t hdr_packedsize, hdr_depackedsize, depackedsize;
+        BLZHEADER info;
+        unsigned long pcrc, ucrc, crc;
 
         /* verify values in header */
-        if (get_uint32(header + 0*4) != 0x1A7A6C62ul   || /* "blz\x1A" */
-            get_uint32(header + 1*4) != 1              ||
-            get_uint32(header + 2*4) > max_packed_size ||
-            get_uint32(header + 4*4) > BLOCK_SIZE)
+        if (!parse_header(header, sizeof(header), &info))
         {
             //printf("ERR: invalid header in compressed file\n");
             goto endline;
         }
 
         /* get compressed and original size from header */
-        hdr_packedsize   = (size_t) get_uint32(header + 2*4);
-        hdr_depackedsize = (size_t) get_uint32(header + 4*4);
+        hdr_packedsize   = (size_t) info.packedsize;
+        hdr_depackedsize = (size_t) info.depackedsize;
+
+        if (hdr_packedsize > packed_cap)
+        {
+            byte *tmp = (byte *) realloc(packed, hdr_packedsize);
+            if (tmp == NULL)
+                goto endline;
+            packed = tmp;
+            packed_cap = hdr_packedsize;
+        }
+        if (hdr_depackedsize > data_cap)
+        {
+            byte *tmp = (byte *) realloc(data, hdr_depackedsize);
+            if (tmp == NULL)
+                goto endline;
+            data = tmp;
+            data_cap = hdr_depackedsize;
+        }
 
         /* read compressed data */
-        if (fread(packed, 1, hdr_packedsize, packedfile) != hdr_packedsize)
+        if (hdr_packedsize != 0 &&
+            fread(packed, 1, hdr_packedsize, packedfile) != hdr_packedsize)
         {
             //printf("ERR: error reading block from compressed file\n");
             goto endline;
         }
 
-        /* check CRC32 of compressed data */
-        if (get_uint32(header + 3*4) != blz_crc32(packed, hdr_packedsize, 0))
+        /* check CRC32 of compressed data (0 means absent in BriefLZ 1.30) */
+        pcrc = info.packedcrc;
+        if (pcrc != 0 || !info.big_endian)
         {
-            //printf("ERR: compressed data crc error\n");
-            goto endline;
+            crc = blz_crc32(packed, (unsigned int) hdr_packedsize, 0);
+            if (pcrc != crc)
+            {
+                //printf("ERR: compressed data crc error\n");
+                goto endline;
+            }
         }
 
         /* decompress data */
-        depackedsize = blz_depack(packed, data, hdr_depackedsize, (unsigned int) hdr_packedsize);
+        depackedsize = blz_depack(packed, data, (unsigned int) hdr_depackedsize,
+                                  (unsigned int) hdr_packedsize);
 
         /* check for decompression error */
         if (depackedsize != hdr_depackedsize)
@@ -144,15 +150,21 @@ bool CBlzTool::Extract( const char* packedname, const char* ddir )
             goto endline;
         }
 
-        /* check CRC32 of decompressed data */
-        if (get_uint32(header + 5*4) != blz_crc32(data, depackedsize, 0))
+        /* check CRC32 of decompressed data (0 means absent in BriefLZ 1.30) */
+        ucrc = info.depackedcrc;
+        if (ucrc != 0 || !info.big_endian)
         {
-            //printf("ERR: decompressed file crc error\n");
-            goto endline;
+            crc = blz_crc32(data, (unsigned int) depackedsize, 0);
+            if (ucrc != crc)
+            {
+                //printf("ERR: decompressed file crc error\n");
+                goto endline;
+            }
         }
 
         /* write decompressed data */
-        fwrite(data, 1, depackedsize, newfile);
+        if (depackedsize != 0)
+            fwrite(data, 1, depackedsize, newfile);
 
         /* sum input and output size */
         insize  += hdr_packedsize + sizeof(header);
@@ -200,12 +212,49 @@ unsigned int CBlzTool::blz_crc32(const void *source,
 
    return crc ^ 0xffffffffu;
 }
-unsigned long CBlzTool::get_uint32(const byte *p)
+unsigned long CBlzTool::get_uint32(const byte *p, int big_endian)
 {
+    if (big_endian)
+    {
+        return ((unsigned long) octet(p[0]) << 24) |
+               ((unsigned long) octet(p[1]) << 16) |
+               ((unsigned long) octet(p[2]) <<  8) |
+               ((unsigned long) octet(p[3])      );
+    }
     return ((unsigned long) octet(p[3]) << 24) |
            ((unsigned long) octet(p[2]) << 16) |
            ((unsigned long) octet(p[1]) <<  8) |
            ((unsigned long) octet(p[0])      );
+}
+bool CBlzTool::parse_header(const byte *header, unsigned long fsize, BLZHEADER *info)
+{
+    int big_endian;
+    unsigned long max_block;
+
+    if (fsize < HEADER_SIZE) return false;
+    if (header[0] != 0x62 || header[1] != 0x6C ||
+        header[2] != 0x7A || header[3] != 0x1A)
+        return false;
+
+    if (get_uint32(header + 1*4, 0) == 1)
+        big_endian = 0; /* BriefLZ 1.00 blzpack: little-endian fields */
+    else if (get_uint32(header + 1*4, 1) == 1)
+        big_endian = 1; /* BriefLZ 1.30 blzpack: big-endian fields */
+    else
+        return false;
+
+    info->big_endian = big_endian;
+    info->packedsize = get_uint32(header + 2*4, big_endian);
+    info->packedcrc = get_uint32(header + 3*4, big_endian);
+    info->depackedsize = get_uint32(header + 4*4, big_endian);
+    info->depackedcrc = get_uint32(header + 5*4, big_endian);
+
+    max_block = big_endian ? MAX_BLOCK_SIZE : BLOCK_SIZE;
+    if (info->depackedsize > max_block)
+        return false;
+    if (info->packedsize > blz_max_packed_size((unsigned int) info->depackedsize))
+        return false;
+    return true;
 }
 unsigned int CBlzTool::blz_max_packed_size(unsigned int length)
 {
