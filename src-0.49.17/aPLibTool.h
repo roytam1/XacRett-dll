@@ -61,22 +61,11 @@ private:
 		DWORD			o_size;//?
 		DWORD			crc;//?
 	} APKHEAD;
-	typedef struct {
-		const unsigned char *source;
-		unsigned int srclen;
-		unsigned char *destination;
-		unsigned int dstlen;
-		unsigned int tag;
-		unsigned int bitcount;
-	} APDEPACKSAFEDATA;
-
 	unsigned int aP_depack_safe(const void *source,
                             unsigned int srclen,
                             void *destination,
                             unsigned int dstlen);
 
-	static int aP_getbit_safe(APDEPACKSAFEDATA *ud, unsigned int *result);
-	static int aP_getgamma_safe(APDEPACKSAFEDATA *ud, unsigned int *result);
 };
 
 #define APLIB_ERROR (-1)

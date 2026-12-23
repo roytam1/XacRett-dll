@@ -5134,3 +5134,35 @@ reference archives still pass; CRC-corrupt, truncated, malformed-version
 and oversized-header negatives write nothing with no crash or hang.
 VC6 full build 0 FAIL; VC4 DLL and Win64 DLL both list and extract the
 1.00 and 1.30 samples and the large multi-block archive byte-exactly.
+
+## aPLib: optimized safe depacker (workarea aplib reference)
+
+The workarea `../aplib` project (aPLib 1.1.1 DLL reconstruction, never
+vendored) has a faster safe decoder: macro-inlined bit/gamma readers
+(sentinel-tag rotation) and unrolled 4/8/16-byte match copies with an
+overlap-safe tail, plus the `R0`/last-offset `-1` initialisation and the
+gamma/offset overflow guards that the old provider omitted.  Ported into
+`aPLibTool.cpp`: `aP_getbit_safe`/`aP_getgamma_safe` are gone and
+`aP_depack_safe` is the single optimized routine.  Extraction now checks
+header size/packed/original bounds, supports headers larger than 24 bytes,
+verifies both packed and output CRC-32 (zlib), checks the decoded length,
+writes only after a successful decode and deletes the output on write
+failure.  `Check` accepts `AP32` with header size >= 24 within the file.
+
+Worth it: the reference decode core on a 32 MB mixed APK benchmark
+(`appack` packed) measured 69.2 -> 35.9 ms (~1.9x).  Full VC6 provider
+extraction (6 alternating runs): 32 MB mixed old median 60.7 ms, new
+without CRC 48.0 ms, new with CRC 61.6 ms (the two CRC passes cost ~13 ms
+on 32 MB); 4.3 MB literal-heavy `platform.ja` old 30.3 ms, new without
+CRC 21.3 ms, new with CRC 24.7 ms (-18%).  Object `.text` is 1,776 ->
+2,736 bytes (+960), DLL sizes VC6 unchanged 1,695,744 (section slack),
+VC4 1,915,392 -> 1,916,416 (+1 KiB), Win64 2,279,936 -> 2,280,960
+(+1 KiB).  CRC validation is retained per the reference safe wrapper.
+
+Verified: 16 `appack`-generated fixtures (1 B..265 KB, offsets
+1/2/3/4/5/7/8/15/16/17 and large offsets, zero-fill, incompressible)
+plus 32 MB mixed and 4.3 MB `platform.ja` extract byte-exact to the
+original and the reference `appack d`; 80 malformed random payloads with
+valid packed CRCs and header/CRC/truncation negatives produce no output,
+no crash and no hang; an injected 8-byte extended header extracts
+correctly; VC4 and Win64 DLLs extract the fixtures byte-exactly.
