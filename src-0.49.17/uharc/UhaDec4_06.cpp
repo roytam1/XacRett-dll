@@ -82,14 +82,8 @@ static void xac_uha06_init(void) {
 }
 
 
-#if defined(__GNUC__)
-#define DEC4C_INLINE __inline__ __attribute__((always_inline))
-#elif defined(_MSC_VER)
-#define DEC4C_INLINE __inline
-#else
-#define DEC4C_INLINE
-#endif
-
+/* Keep these helpers out-of-line: inlining added ~4.7 KiB of object
+   text with no measurable UHARC extraction speed gain. */
 #define D4_DICT_MAX (32UL << 20) /* 32 MB max for method 39 */
 
 #define DEC4C_SEE_LEN 0x8000U
@@ -110,7 +104,7 @@ static void xac_uha06_init(void) {
 #define D4C_S_O4MPS SI(0x458564U)
 #define D4C_S_O4MRU SI(0x45a564U)
 
-static DEC4C_INLINE unsigned char dec4c_rom8(unsigned long a)
+static unsigned char dec4c_rom8(unsigned long a)
 {
     unsigned long off = a - 0x422BA0UL;
     if (off < sizeof(DEC4C_DG_422BA0))
@@ -127,7 +121,7 @@ static unsigned long dec4c_rom32_slow(unsigned long a)
     return v;
 }
 
-static DEC4C_INLINE unsigned long dec4c_rom32(unsigned long a)
+static unsigned long dec4c_rom32(unsigned long a)
 {
     unsigned long off = a - 0x422BA0UL;
     if (off <= sizeof(DEC4C_DG_422BA0) - 4UL) {
@@ -369,7 +363,7 @@ static int dec4c_rc_lt(dec4c_ctx *c, unsigned long total, unsigned long p)
     return c->code < range * p;
 }
 
-static DEC4C_INLINE void dec4c_rc_dec(dec4c_ctx *c, unsigned long lo, unsigned long hi)
+static void dec4c_rc_dec(dec4c_ctx *c, unsigned long lo, unsigned long hi)
 {
     unsigned long range = c->range;
     c->code = c->code - lo * range;
@@ -387,7 +381,7 @@ static unsigned char dec4c_tb(dec4c_ctx *c, unsigned long i)
     return 0;
 }
 
-static DEC4C_INLINE unsigned char dec4c_hist(dec4c_ctx *c, unsigned long back)
+static unsigned char dec4c_hist(dec4c_ctx *c, unsigned long back)
 {
     return c->dict[(c->pos - back) & c->dictmask];
 }
@@ -418,7 +412,7 @@ static unsigned dec4c_match_len(dec4c_ctx *c, unsigned long a, unsigned long b)
  * the same search inline; kept out of the build to avoid a duplicate. */
 
 /* 0x40e810: update match-flag model. */
-static DEC4C_INLINE void dec4c_match_flag_update(dec4c_ctx *c, unsigned ctx, unsigned k)
+static void dec4c_match_flag_update(dec4c_ctx *c, unsigned ctx, unsigned k)
 {
     unsigned base = 4U * ctx;
     if (k == 1)
@@ -750,7 +744,7 @@ static void dec4c_rescale_o4(dec4c_ctx *c)
 
 /* Order-2 record access (0x423684, 20 bytes = 5 u32 LE). */
 #define DEC4C_O2_LOW 0x10000UL
-static DEC4C_INLINE void dec4c_o2r(dec4c_ctx *c, unsigned long i, unsigned char r[20])
+static void dec4c_o2r(dec4c_ctx *c, unsigned long i, unsigned char r[20])
 {
     unsigned k;
     if (i < DEC4C_O2_LOW) {
@@ -1719,7 +1713,7 @@ static void dec4c_cost_init(void)
     dec4c_cost_ready = 1;
 }
 
-static DEC4C_INLINE unsigned dec4c_cost(dec4c_ctx *c, unsigned idx)
+static unsigned dec4c_cost(dec4c_ctx *c, unsigned idx)
 {
     (void)c;
     if (!dec4c_cost_ready)
@@ -1734,7 +1728,7 @@ static unsigned long dec4c_g68c(dec4c_ctx *c)
 
 /* decode_symbol preamble (0x41030f up to order-4 probe): context
  * setup + order-2 record load. Returns L10c in *out and l50 in *out50. */
-static DEC4C_INLINE void dec4c_decode_symbol_pre(dec4c_ctx *c, unsigned long *out_l10c,
+static void dec4c_decode_symbol_pre(dec4c_ctx *c, unsigned long *out_l10c,
                                     unsigned char *out_l50, unsigned char rec[20])
 {
     unsigned bm = (c->binmode != 0) ? 1UL : 0UL;
@@ -2367,12 +2361,12 @@ static void dec4c_o2_update(dec4c_ctx *c, unsigned char sym)
 /* Delta helpers (0x423684+0x140000, binary mode). */
 static const unsigned long dec4c_delta_base[8] = {0U, 0x10000UL, 0x30000UL, 0x50000UL, 0x60000UL, 0x70000UL, 0x80000UL, 0xF0000UL};
 
-static DEC4C_INLINE unsigned long dec4c_delta_entry(dec4c_ctx *c, unsigned k)
+static unsigned long dec4c_delta_entry(dec4c_ctx *c, unsigned k)
 {
     return (dec4c_delta_base[k & 7UL] + c->didx[k & 7UL]) & 0xFFFFFUL;
 }
 
-static DEC4C_INLINE void dec4c_de(dec4c_ctx *c, unsigned long i, unsigned char e[4])
+static void dec4c_de(dec4c_ctx *c, unsigned long i, unsigned char e[4])
 {
     memcpy(e, c->delta[i & 0xFFFFFUL], 4);
 }
@@ -3185,7 +3179,7 @@ static unsigned dec4c_excl_total(dec4c_ctx *c, unsigned tree, unsigned frq, unsi
     return tot;
 }
 
-static DEC4C_INLINE unsigned long dec4c_mru_see(dec4c_ctx *c, unsigned long ctx, unsigned char s,
+static unsigned long dec4c_mru_see(dec4c_ctx *c, unsigned long ctx, unsigned char s,
                                    unsigned long f, unsigned siv, unsigned long escc)
 {
     unsigned long t = dec4c_rom32(0x42748dUL + 4UL * (c->mru_n[dec4c_cx(ctx)] & 0x0FUL));
@@ -3616,7 +3610,7 @@ static unsigned char dec4c_o1_decode(dec4c_ctx *c, unsigned long ctx, unsigned l
 }
 
 /* 0x412ed2: queue the update for sym in ctx. */
-static DEC4C_INLINE void dec4c_o1_account(dec4c_ctx *c, unsigned long ctx, unsigned long fb, unsigned char sym)
+static void dec4c_o1_account(dec4c_ctx *c, unsigned long ctx, unsigned long fb, unsigned char sym)
 {
     unsigned i;
     unsigned f;
@@ -3645,7 +3639,7 @@ static void dec4c_o1_cost_avg(dec4c_ctx *c, unsigned long ctx, unsigned long fb,
 }
 
 /* Fenwick add (o1.rs fen_add). */
-static DEC4C_INLINE unsigned dec4c_fen_add(dec4c_ctx *c, unsigned ctx, unsigned char sym, unsigned inc)
+static unsigned dec4c_fen_add(dec4c_ctx *c, unsigned ctx, unsigned char sym, unsigned inc)
 {
     unsigned short *f = c->o1t[ctx][1];
     unsigned short *t = c->o1t[ctx][0];
@@ -3683,7 +3677,7 @@ static void dec4c_o1_halve(dec4c_ctx *c, unsigned long ctx_)
 }
 
 /* 0x40e672: bump symbol in fallback context. */
-static DEC4C_INLINE void dec4c_o1_bump(dec4c_ctx *c, unsigned char sym, unsigned long idx)
+static void dec4c_o1_bump(dec4c_ctx *c, unsigned char sym, unsigned long idx)
 {
     unsigned cc = dec4c_cx(c->g45c690);
     unsigned inc = c->inc_b[dec4c_cx(idx)];

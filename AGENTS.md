@@ -4619,11 +4619,11 @@ the 16/32-bit load/store helpers (the monolithic 0.4 file has no block-local
 `d4v_u16_in` helper from the newer modular split, so the generic helpers
 carry the equivalent optimisation; `d3u_ptr`/`d4v_ptr` themselves stay
 non-inline to avoid code expansion).  `UhaDec4_06.cpp` gets the full
-9ec4b5e hot-path set: inline `dec4c_rom8`/`dec4c_rom32` with slow fallback,
+9ec4b5e hot-path set: `dec4c_rom8`/`dec4c_rom32` with slow fallback,
 `dictlim`, direct dictionary accesses where indexes are proved in range,
 precomputed `dec4c_cost_tab` via `dec4c_cost_init`, direct delta lookups,
-`memcpy` in `dec4c_de`, branchless `dec4c_masked_sum`, inlined small
-helpers, and geometric input-buffer realloc growth (the old +8 KB growth
+`memcpy` in `dec4c_de`, branchless `dec4c_masked_sum`, small helpers,
+and geometric input-buffer realloc growth (the old +8 KB growth
 was quadratic on large packed streams).  The two MSVC warning casts from
 89ad1ce are included; encoder-only changes and the 0.4 modular refactor
 were not taken.  The VC4 `#pragma optimize` off->on boundaries in
@@ -4638,6 +4638,16 @@ VC6, VC4 and Win64.  VC6 extraction time: `03x` 42.7 -> 30.4 s,
 mutations finished with no crash, hang or odd return code.  Full VC6
 build 0 FAIL; VC4 and Win64 compile/link clean.  Do NOT track the large
 `gmud-*` archives.
+
+Follow-up inlining benchmark (VC6, `gmud-03x/04x/06x.uha`, two alternating
+runs, full extraction): keeping `D3U_INLINE`/`D4V_INLINE` in `UhaDec4_03`/
+`_04` is worth it (inline vs out-of-line: `03x` 34.8 vs 38.8 s, +11.4%;
+`04x` 27.7 vs 31.2 s, +12.5%; costs ~72 KiB DLL).  In `UhaDec4_06.cpp`
+inlining had no measurable gain (`06x` inline 21.8 vs out-of-line 21.6 s
+within noise), so `DEC4C_INLINE` was removed: object `.text` 37,520 ->
+32,848 bytes and DLL 1,699,840 -> 1,695,744 bytes.  Variant sizes measured
+at the time: all-inline 1,699,840; 03/04 out-of-line 1,626,112; all
+out-of-line 1,622,016.
 
 ## Reference decoder speed sync (2026-12-21)
 
