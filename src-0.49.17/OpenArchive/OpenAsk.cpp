@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "OpenAsk.h"
+#include "../AskFormat.h"
 
 bool COpenAsk::FindFirst(INDIVIDUALINFO *lpSubInfo)
 {
@@ -21,48 +22,49 @@ bool COpenAsk::FindFirst(INDIVIDUALINFO *lpSubInfo)
 		m_info.push_back(info);
 	}else if( 0==stricmp( ext,"apk" ) )
 	{
-		unsigned long int file_length,p=0;
+		unsigned long int file_length;
 		unsigned char *root;
-		unsigned char num;
-		typedef struct{
-			char name[30];
-			unsigned long int size;
-		}_fd_;
-		_fd_ *fd_;
+		ASK_APK_ENTRY *entries;
+		unsigned int count,i;
+		long flen;
 
 		/*ファイルのサイズを得る*/
-		file_length = filelength(fileno(fp));
+		flen = filelength(fileno(fp));
+		if( flen<1 || (unsigned long)flen>ASK_MAX_ARCHIVE_SIZE )
+			return false;
+		file_length = (unsigned long)flen;
 
 		if((root = (unsigned char*)malloc(file_length))==NULL){
 			return false;
 		}
 
-		fread(root,1,file_length,fp);
-		fclose(fp);
-
-		num = root[p];
-		p++;
-
-		bool ret=true;
-
-		if((fd_ = (_fd_*)malloc(sizeof(_fd_)*num))==NULL){
-			ret=false;
-		}else{
-			for(unsigned char i=0;i<num;i++)
-			{
-				memset(fd_[i].name,'\0',sizeof(fd_[i].name));
-				sscanf((char*)(root+p),"%[^\n]",fd_[i].name);
-				p+=strlen(fd_[i].name)+1;
-
-				fd_[i].size = (*(root+p)<<24)+(*(root+p+1)<<16)+(*(root+p+2)<<8)+(*(root+p+3));
-				p+=4;
-
-				lstrcpy(info.szFileName,fd_[i].name);
-				info.dwCompressedSize = fd_[i].size;
-				lstrcpy(info.szAttribute ,"A--W-");//何か謎^^;
-				m_info.push_back(info);
-			}
+		if( fread(root,1,file_length,fp)!=file_length ){
+			free(root);
+			fclose(fp);
+			fp=NULL;
+			return false;
 		}
+		fclose(fp);
+		fp=NULL;
+
+		entries = (ASK_APK_ENTRY*)malloc(sizeof(ASK_APK_ENTRY)*256);
+		if( entries==NULL ){
+			free(root);
+			return false;
+		}
+		if( !AskApkParseDirectory(root,file_length,file_length,entries,&count,NULL) ){
+			free(entries);
+			free(root);
+			return false;
+		}
+		for(i=0;i<count;i++)
+		{
+			lstrcpy(info.szFileName,entries[i].name);
+			info.dwCompressedSize = entries[i].size;
+				lstrcpy(info.szAttribute ,"A--W-");//何か謎^^;
+			m_info.push_back(info);
+		}
+		free(entries);
 		free(root);
 	}else
 		return false;

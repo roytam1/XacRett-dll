@@ -1,15 +1,20 @@
 
 #include "stdafx.h"
 #include "askTool.h"
+#include "AskFormat.h"
 
 bool CAskTool::Check( const char* fname, unsigned long fsize )
 {
 	// 拡張子チェック
 	LPCSTR ext=kiutil::pathExt(fname);
+	const unsigned char* hdr=CTool::common_buf;
 	if( 0==stricmp( ext,"ask" ) )
-		return true;
+		return AskAskHeaderOk(hdr,fsize);
 	if( 0==stricmp( ext,"apk" ) )
-		return true;
+	{
+		unsigned long avail = (fsize>(unsigned long)XACR_BUFSIZE ? (unsigned long)XACR_BUFSIZE : fsize);
+		return AskApkParseDirectory(hdr,fsize,avail,NULL,NULL,NULL);
+	}
 
 	return false;
 }
@@ -136,21 +141,10 @@ unsigned char* CAskTool::UnPack(unsigned char *root,unsigned long int file_lengt
     // length comes straight out of the file.  It used to be handed to
     // malloc unchecked, so a 1-byte .ask asked for 4 GB and then wrote
     // 39 MB of output.  Ceiling it also makes the three fixed header
-    // bytes below safe.
-    if( length<3 || length>0x10000000UL )
+    // bytes below safe; the expansion bound is checked without the
+    // 32-bit overflow that file_length*4096 had on large inputs.
+    if( !AskOutputSizeOk(length,file_length) )
         return NULL;
-
-    // An absolute ceiling is not enough: a 2 KB file was still
-    // writing 249 MB.  This is a plain LZ77, so an expansion of
-    // 4096:1 is far beyond anything real (bzip2 caps out near
-    // 1000:1 per block), and the floor keeps small files usable.
-    {
-        unsigned long int cap = file_length*4096UL;
-        if( cap<0x100000UL )
-            cap = 0x100000UL;
-        if( length>cap )
-            return NULL;
-    }
 
     if((buffer = (unsigned char*)malloc(length))==NULL)
         return NULL;
@@ -252,6 +246,11 @@ bool CAskTool::Cut(const char *file)
     // No NUL terminator before: the name scan below walked off the heap.
     root[file_length] = 0;
     fclose(fp);
+    if( !AskApkParseDirectory(root,file_length,file_length,NULL,NULL,NULL) )
+    {
+        free(root);
+        return false;
+    }
 
 	num = root[p];
 	p++;
@@ -291,7 +290,7 @@ bool CAskTool::Cut(const char *file)
 			p += 4;
 		}
 		for(i=0; i<(unsigned long int)num && ret; i++){
-			if( fd_[i].size>file_length || p+fd_[i].size<p )
+			if( p>file_length || fd_[i].size>file_length-p )
 				break;
 			lstrcpy(name,fd_[i].name);
 			kiutil::pathMake(name);

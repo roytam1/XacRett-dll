@@ -5166,3 +5166,47 @@ original and the reference `appack d`; 80 malformed random payloads with
 valid packed CRCs and header/CRC/truncation negatives produce no output,
 no crash and no hang; an injected 8-byte extended header extracts
 correctly; VC4 and Win64 DLLs extract the fixtures byte-exactly.
+
+
+## ASK/APK: foreign .apk files and the Neo_ASK packer (2026-12-24)
+
+`tools/askpack.c` is a standalone C89 packer for Neo_ASK `.ask`/`.apk`
+(usage in its header comment): 4-byte LE original size + 3 raw leading
+bytes + LZSS flag groups for `.ask`; count byte + newline-terminated
+names (1..29) + BE32 member stream sizes + the member streams for `.apk`.
+Inputs must be 3..268435456 bytes (the header holds the first 3 raw
+bytes, and UnPack requires the 3-byte minimum).  A 3-byte `.ask` stream
+is 7 bytes, so single-file mode adds one ignored pad byte because
+`UnPack_ask` requires an 8-byte minimum; APK member chunks go straight to
+`UnPack` and keep the 7-byte size.  Verified 73 single-file cases plus
+APK cases (6 members, 255 members, nested paths, 3-byte member), and strict
+VC6/VC4 `/TC /Za /W4 /O2` builds.
+
+The `.apk` extension is shared with aPLib (`AP32` header).  `CaPLibTool`
+owns `.apk` in the first routing pass; a headerless aPLib stream (for
+example from `apultra` 1.4.8) has no `AP32`, so the old fallback reached
+`CAskTool::Check`, which accepted every `.apk` by extension, and then the
+unvalidated APK paths in `OpenAsk.cpp`/`AskTool.cpp` could read OOB or
+spin/crash (`dlltest list` on a 7 KB `LICENCE` apultra stream hit
+`0xC0000005`; `OpenAsk`'s `sscanf("%[^\n]")` had no width limit and no
+NUL-terminated heap, and it `fclose`d `fp` without clearing it).  `Cut`
+also checked only `size > file_length` and `p + size < p`, not that the
+member fit in the remaining file.
+
+`src-0.49.17/AskFormat.h` now holds the shared validators:
+`AskOutputSizeOk` (also fixes the 32-bit `file_length * 4096` overflow
+in `UnPack`'s expansion gate), `AskAskHeaderOk`, and
+`AskApkParseDirectory` (1..29-byte names with a newline, no embedded NUL,
+sizes >= 7 and the directory + sum of member chunks fitting the file;
+count 0 is accepted only for a one-byte archive).  `CAskTool::Check`,
+`UnPack`, `Cut` and `COpenAsk::FindFirst` use them; `OpenAsk` parses into
+`ASK_APK_ENTRY`, bounds every access and clears `fp` after closing.
+Headerless aPLib `.apk` files now route as type 0 and fail cleanly
+instead of entering the Neo_ASK decoder; AP32 aPLib `.apk` still routes
+to `CaPLibTool`/type 60 and extracts byte-exactly.  Valid Neo_ASK `.ask`/`.apk` files (the `askpack` matrix and
+255-member tests) still list and extract byte-for-byte.  168 truncated,
+mutated, random and crafted `.ask`/`.apk` cases finished with no crash or
+timeout (under 2 s each); VC6 compile of the two touched units and the DLL
+link, plus VC4/Win64 compile of both units, are clean.  `AskFormat.h` is
+listed in `XacRett.dsp`
+(no new compiled unit, so no Makefile object change).

@@ -757,6 +757,10 @@ SOURCE=.\AskTool.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\AskFormat.h
+# End Source File
+# Begin Source File
+
 SOURCE=.\AtoBTool.h
 # End Source File
 # Begin Source File
