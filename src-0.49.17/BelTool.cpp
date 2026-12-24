@@ -54,36 +54,52 @@ bool CBelTool::Extract( const char* fname, const char* ddir )
 		return false;
 	}
 	BYTE* bf1e = bf1+fs1;					// end of input
+	BYTE* bf1ctrl = bf1+doff;
 	BYTE *p1 = bf1+8, *p2 = bf1+doff;
-	BYTE* bf2 = new BYTE[fs2];
+	BYTE* bf2 = new BYTE[fs2+2];
 
 	// バッファ(bf2)に解凍(ここのアルゴリズム解読しなきゃ...)
 	BYTE *p=bf2, a;
 	int i=0,j,l,lp;
+	bool ok=true;
 	// p-bf2 tracks i exactly (both advance by the same amounts),
 	// so bounding i bounds the write pointer too.  p1/p2 get their
 	// own end-of-input guard.
-	while( i<fs2-1 && p1<bf1e && p2<bf1e )
+	while( i<fs2-1 && p1<bf1ctrl && p2<bf1e )
 	{
 		lp = *(p1++);
-		l  = (i+(lp&31)>fs2-1) ? fs2-i-1 : lp&31 ;
+		l  = (i+(lp&31)>fs2-1) ? fs2-i-1 : (lp&31) ;
 		i += l;
 		if( l>bf1e-p2 )
-			break;					// input ran out mid-copy
+		{
+			ok=false;
+			break;
+		}
 		for( j=0; j<l; j++ )
 			*(p++) = *(p2++);
 		if( lp!=31 )
 		{
 			if( lp<32 )
 			{
-				if( p1>=bf1e )
+				if( p1>=bf1ctrl )
+				{
+					ok=false;
 					break;
+				}
 				l=*(p1++);
 			}
 			else
 				l=lp/32;
 			if( l<1 )
-				l=1;
+			{
+				ok=false;
+				break;
+			}
+			if( p2<=bf1+doff )
+			{
+				ok=false;
+				break;
+			}
 			a =  *(p2-1);
 			// Clamp the repeat so it can never run past bf2[fs2-1].
 			if( l-1>fs2-1-i )
@@ -93,10 +109,18 @@ bool CBelTool::Extract( const char* fname, const char* ddir )
 				*(p++)=a;
 		}
 	}
+	if( i<fs2-1 )
+		ok=false;
+	if( ok && p2>=bf1e )
+		ok=false;
+	if( !ok )
+	{
+		delete [] bf2;
+		delete [] bf1;
+		return false;
+	}
 	if( p>bf2+fs2-1 )
 		p=bf2+fs2-1;
-	if( p2>=bf1e )
-		p2=bf1e-1;
 	*p = *p2;
 
 	// 保存ファイルネーム作成

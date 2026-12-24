@@ -5251,3 +5251,29 @@ samples, ARG fixtures and multi-entry archive, aPLib fixture, and JAM
 May/Aug/large/encrypted fixtures byte-exactly.  Final DLL sizes: VC6
 1,699,840; VC4 1,920,512; Win64 2,286,592 (all three ports together
 +4,096 / +4,096 / +5,632 bytes vs the pre-sync builds).
+
+## BELON (.bel): reference validation and copy-path benchmark (2026-12-24)
+
+`../belon/belon.c` differs from our provider decoder in two ways:
+stricter stream validation (`ctrl_section_end`/literal bounds, `run == 0`
+and no-literal run rejection, truncated control/literal failure) and
+`memcpy`/`memset` fast copies.  The validation is worth having and was
+ported: the control stream is bounded by `doff`, repeat runs require a
+preceding literal byte and `run >= 1`, a run-out of control/literal bytes
+returns false before any output file is created, and the output buffer has
+the reference's +2 slack.  The allocation size is otherwise unchanged.
+
+The copy change is NOT worth it on the VC6 build and was not retained.
+A 200-iteration in-process VC6 `/O2` benchmark gave old byte loops vs the
+reference `memcpy`/`memset` version: `literal1m` 0.409 vs 0.524 ms/iter,
+`mixed4` 0.734 vs 0.821, `zeros7` 0.764 vs 0.807 (the old byte loops are
+already tighter for the small literals/runs this format emits; repeated
+full extraction is I/O-dominated and unchanged within noise: 47.7 vs
+47.4 ms, 43.3 vs 43.0, 24.3 vs 23.9).  Keep the byte loops.
+
+Verified: `fixtures/bel/LICENCE.bel` (18340 B, sha256 `6c4beace...`) and
+three `belon_cli.exe` archives (`literal1m`, `mixed4`, `zeros7`) extract
+byte-exactly with old/new; truncated header, bad/oversized `doff`,
+truncated control and truncated literal all fail with no output.  VC6
+full build 0 FAIL; VC4 and Win64 DLLs rebuilt and unchanged in size
+(1,699,840 / 1,920,512 / 2,286,592).
