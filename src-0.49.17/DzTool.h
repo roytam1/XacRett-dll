@@ -74,7 +74,7 @@ private:
 	struct fileInf
 	{
 		unsigned int ptr;
-		unsigned int csz, usz, isz;
+		unsigned int csz, usz, isz, crc;
 		char         nam[MAX_PATH];
 
 		unsigned short pak;
@@ -111,8 +111,7 @@ private:
 	int read_from_zlib( int siz, unsigned char* ob=NULL, unsigned int obs=0 );
 
 	// demo_uncompress
-	void demDecode( unsigned int siz, int type );
-	int  decBlock();
+	bool demDecode( unsigned int siz, int type );
 };
 
 #endif

@@ -32,6 +32,7 @@ private:
 
 	unsigned int ver1;
 	unsigned int fileNum;
+	unsigned int index;
 };
 
 #endif

@@ -5277,3 +5277,44 @@ byte-exactly with old/new; truncated header, bad/oversized `doff`,
 truncated control and truncated literal all fail with no output.  VC6
 full build 0 FAIL; VC4 and Win64 DLLs rebuilt and unchanged in size
 (1,699,840 / 1,920,512 / 2,286,592).
+
+
+## Dzip v3.1 demo decoder and validation (workarea `dzip` reference)
+
+`DzTool.cpp` was upgraded from the old Dzip 2.5 lineage to the Dzip v3.1
+reference decoder (`../dzip/src/decode.c`, `v1code.c`, `main.c`,
+`uncompress.c`). The provider still uses the tree's zlib for the container
+streams; no reference minizlib or new build units were added.
+
+- Header/directory validation now matches the reference: magic `DZ`,
+  `major <= 3` (v3.1 archives `44 5A 03 01` were previously rejected by
+  `Check`), `numfiles & 0xF8000000 == 0`, directory offset/size fit,
+  entry name length `1..257`, and `TYPE_DEMV1` only in v1 archives.
+- Per-entry CRC checks were added: directory CRC is the uncomplemented
+  value, so the expected value is `zlib crc32 ^ 0xffffffff` (the provider
+  tracks it with `dz_global_crc` while writing, including demo output).
+  PAK parents and directories are exempt as in the reference. The listing
+  path (`OpenDz.cpp/.h`) validates the same header/directory rules and uses
+  a member index instead of a function-static counter.
+- Demo decoding (`demDecode`) now uses the v3.1 reference core: `MAX_ENT`
+  32768, FitzQuake/Nehahra protocols, new messages (`fog`,
+  `spawnstatic2`, `spawnstaticsound2`, `spawnbaseline2`), expanded
+  sound/clientdata/spawnbaseline/updateentity forms, literal `0xff` chunks,
+  plus the legacy `demv1_*` helpers and shared-zlib v1 path.
+- zlib pitfalls: `init_zlib` must initialize the stream before filling
+  input, and uses `inflateInit2(&zs, 15)` because this tree's Deflate64
+  patch raises `MAX_WBITS` to 16. `read_from_zlib` refills only when
+  `avail_in == 0 && ztotal > 0`, and stops at `Z_STREAM_END`.
+- `fixtures`/TEMP verification: all 20 unique `dzip-selftest` archives
+  match the reference `dzip.exe` on VC6/VC4/Win64 except
+  `mini_block/exact.dz`; there the reference itself reports a CRC error
+  and writes 0 bytes, while our decoder stops at the declared 131072-byte
+  output, verifies its CRC, and matches the original `exact.txt` byte for
+  byte (deliberate fix). 40 `dzip-fuzz` archives extract byte-identical to
+  their `in.dat` on all three builds. Synthetic v1 text/binary and minimal
+  v1 demo archives match `dzip.exe`, and 116 truncated/flipped/crafted
+  negatives exit cleanly without crash, hang, or listing overrun.
+- VC6 clean build 0 FAIL; VC4 and Win64 rebuilt. Sizes: VC6 1,699,840 ->
+  1,716,224; VC4 1,920,512 -> 1,938,432; Win64 2,286,592 -> 2,292,736.
+  Shift-JIS audit clean (all high-byte comment lines preserved; moved
+  `deflate`/decoder-message/flush comments are byte-identical).

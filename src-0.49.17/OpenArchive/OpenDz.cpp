@@ -5,14 +5,22 @@ bool COpenDz::FindFirst(INDIVIDUALINFO *lpSubInfo)
 {
 	unsigned char* buf = COpenDz::common_buf;
 
+	COpenDz::index = 0;
 	if( 12 != fread( buf, 1, 12, COpenDz::fp ) )
+		return false;
+	if( buf[0]!='D' || buf[1]!='Z' || buf[2]>3 || (buf[11]&0xF8) )
 		return false;
 
 	COpenDz::ver1 = (buf[2]==1 ? 8 : 0);
 	unsigned int indexPos = buf[4]+(buf[5]<<8)+(buf[ 6]<<16)+(buf[ 7]<<24);
 	COpenDz::fileNum  = buf[8]+(buf[9]<<8)+(buf[10]<<16)+(buf[11]<<24);
 
-	if (COpenDz::fileNum==0)
+	if (COpenDz::fileNum==0 || indexPos<12)
+		return false;
+	fseek( COpenDz::fp, 0, SEEK_END );
+	long fsize = ftell( COpenDz::fp );
+	if( indexPos >= (unsigned long)fsize ||
+	    (unsigned long)COpenDz::fileNum*(32-COpenDz::ver1) > (unsigned long)fsize )
 		return false;
 	if (0!=fseek( COpenDz::fp, indexPos, SEEK_SET ))
 		return false;
@@ -27,18 +35,17 @@ bool COpenDz::FindNext(INDIVIDUALINFO *lpSubInfo)
 
 bool COpenDz::read_header(INDIVIDUALINFO *lpSubInfo)
 {
-	static unsigned int i =0;
 	DzfileInf fi;
 	unsigned char* buf = COpenDz::common_buf;
 
-	if (i >= COpenDz::fileNum)
+	if (COpenDz::index >= COpenDz::fileNum)
 	{
-		i =0;
+		COpenDz::index = 0;
 		return false;
 	}
 	if( 32-ver1 != fread( buf, 1, 32-ver1, COpenDz::fp ) )
 	{
-		i =0;
+		COpenDz::index = 0;
 		return false;
 	}
 	fi.ptr = buf[ 0]+(buf[ 1]<<8)+(buf[ 2]<<16)+(buf[ 3]<<24);
@@ -59,8 +66,17 @@ bool COpenDz::read_header(INDIVIDUALINFO *lpSubInfo)
 		fi.isz = buf[28]+(buf[29]<<8)+(buf[30]<<16)+(buf[31]<<24);
 	}
 	unsigned int fnlen = buf[12]+(buf[13]<<8);
-	fread( buf, 1, fnlen, COpenDz::fp );
-	fnlen = (fnlen>MAX_PATH-1 ? MAX_PATH-1 : fnlen);
+	if( fnlen==0 || fnlen>257 || fnlen!=fread( buf, 1, fnlen, COpenDz::fp ) )
+	{
+		COpenDz::index = 0;
+		return false;
+	}
+	if( fi.type==1 && !COpenDz::ver1 )
+	{
+		COpenDz::index = 0;
+		return false;
+	}
+	if( fnlen>MAX_PATH-1 ) fnlen=MAX_PATH-1;
 	memcpy( fi.nam, buf, fnlen );
 	fi.nam[fnlen] = '\0';
 
@@ -84,6 +100,6 @@ bool COpenDz::read_header(INDIVIDUALINFO *lpSubInfo)
 	if (lpSubInfo->dwOriginalSize > 0 && lpSubInfo->dwCompressedSize > 0)
 		lpSubInfo->wRatio = (WORD)((tmp2 *1000 / tmp1));
 
-	i++;
+	COpenDz::index++;
 	return true;
 }
