@@ -5210,3 +5210,44 @@ timeout (under 2 s each); VC6 compile of the two touched units and the DLL
 link, plus VC4/Win64 compile of both units, are clean.  `AskFormat.h` is
 listed in `XacRett.dsp`
 (no new compiled unit, so no Makefile object change).
+
+## Speed sync from workarea arg / brieflz / jam (2026-12-24)
+
+- **ARG** (`../arg/arg.c`): ported the buffered 16 KiB input state with a
+  32-bit LSB-first bit buffer, the 12-bit Huffman decode lookup table and
+  16 KiB chunked output.  The old per-bit `fgetc`/`fputc` path is gone.
+  `TEST.ARG` (2.45 MB output) full extraction: 65.9 ms -> 18.9 ms
+  (~3.5x); `fixtures/arg/LICENCE.ARG` and a 4-file archive (Huffman,
+  stored and raw-fill entries) extract byte-exactly.  Tabulated decode
+  and padding in the 4 KiB table cost about 1 KiB object text.
+- **BriefLZ** (`../brieflz/depack.c`/`depacks.c`): ported the 256-entry
+  gamma2 lookup table and the virtual-first-literal safe state (plus the
+  32-bit gamma overflow guard).  The 1.00/1.30 header support is
+  unchanged; `blzpack.blz`, `blzpack130.blz` and a 32 MB multi-block
+  archive extract byte-exactly.  Full extraction 35.7 -> 35.0 ms on the
+  32 MB case (the remaining time is file I/O/glue); the reference's new
+  `brieflz.c` packer tuning is compression-only and not applicable to
+  this extractor.
+- **JAM** (`../jam/MAY96|AUG96/SRC/UNJAM.C`, `JAM_ENHANCED` ignored):
+  ported the 8 KiB buffered input/output, buffered `write_string` phrase
+  construction and bulk `write_out_data`; kept the old dictionary
+  son-chain side effects exactly and the stored path now copies in
+  chunks.  Full extraction: `MAY-big.bin.jam5` 8 MB 159.7 -> 97.0 ms
+  (~1.65x), `AUG-big.bin.jam8` 160.2 -> 99.1 ms, `MAY-big.txt` 135.2 ->
+  77.4 ms, `AUG-big.txt` 136.7 -> 80.0 ms; faster than the reference
+  console tool (109 ms for `MAY-big.bin`).  May/Aug fixtures, stored,
+  password-encrypted (`secretpw`) and auto-detect big archives match old
+  output byte-for-byte.  `JamTool.h` gained buffer members, so
+  `XacRett.cpp` (which constructs `CJamTool`) must be rebuilt after any
+  future layout change; full VC6 build and explicit VC4/Win64 XacRett
+  rebuilds were done here.
+- **aPLib** (`../aplib/`): no new decoder changes since the port in
+  `b18ff15`; its recent `aplib.c` changes are compression-ratio tuning in
+  the packer, not extraction speed.
+
+Verified: VC6 full build 0 FAIL; VC4 and Win64 DLLs rebuilt (including
+`XacRett.cpp` for the JAM layout) and extract the BriefLZ 1.00/1.30
+samples, ARG fixtures and multi-entry archive, aPLib fixture, and JAM
+May/Aug/large/encrypted fixtures byte-exactly.  Final DLL sizes: VC6
+1,699,840; VC4 1,920,512; Win64 2,286,592 (all three ports together
++4,096 / +4,096 / +5,632 bytes vs the pre-sync builds).

@@ -53,8 +53,9 @@ bool CJamTool::Extract( const char* fname, const char* ddir )
 	{
 		if( jam_stored )
 		{
-			int c;
-			while( (c=fgetc(jam))!=EOF ) fputc(c,out);
+			unsigned char sbuf[16384];
+			size_t n;
+			while( (n=fread(sbuf,1,sizeof(sbuf),jam))>0 ) fwrite(sbuf,1,n,out);
 			ans = true;
 		}
 		else if( jam_enc )
@@ -123,6 +124,7 @@ bool CJamTool::Extract( const char* fname, const char* ddir )
 #define jam_fstcode  (257)
 #define jam_base     (256)
 #define jam_unused   (0)
+#define jam_buf_size (8192)
 
 static unsigned short jam_keycrc( const unsigned char* k, int n )
 { // CRYPTION.DOC: 16-bit CRC of the key string
@@ -141,10 +143,54 @@ static unsigned short jam_keycrc( const unsigned char* k, int n )
 	return (unsigned short)( acc >> 8 );
 }
 
+void CJamTool::jam_fill()
+{
+	jam_inlen = (int)fread( jam_inbuf,1,jam_buf_size,jam );
+	jam_inpos = 0;
+}
+
+void CJamTool::jam_flush()
+{
+	if( jam_outpos>0 )
+	{
+		fwrite( jam_outbuf,1,jam_outpos,out );
+		jam_outpos = 0;
+	}
+}
+
+void CJamTool::jam_write_byte( int c )
+{
+	if( jam_outpos>=jam_buf_size )
+		jam_flush();
+	jam_outbuf[jam_outpos++] = (unsigned char)c;
+}
+
+void CJamTool::jam_write_data( const unsigned char* data, int len )
+{
+	while( len>0 )
+	{
+		int space = jam_buf_size - jam_outpos;
+		int n = (len<space) ? len : space;
+		memcpy( jam_outbuf + jam_outpos,data,(size_t)n );
+		jam_outpos += n;
+		data += n;
+		len -= n;
+		if( jam_outpos==jam_buf_size )
+			jam_flush();
+	}
+}
+
 int CJamTool::jam_getc()
 { // reads one byte, decrypting it when the stream is encrypted
-	int c = fgetc(jam);
-	if( c==EOF || !jam_enc || !jam_key )
+	int c;
+	if( jam_inpos>=jam_inlen )
+	{
+		jam_fill();
+		if( jam_inlen<=0 )
+			return EOF;
+	}
+	c = jam_inbuf[jam_inpos++];
+	if( !jam_enc || !jam_key )
 		return c;
 	unsigned char k = jam_key[jam_enc_i];
 	unsigned char p = (unsigned char)( c ^ jam_prev ^ jam_veil ^ k );
@@ -240,6 +286,17 @@ bool CJamTool::try_aug96( long start, const char* outname )
 
 bool CJamTool::unjam()
 {
+	jam_inbuf = new unsigned char[jam_buf_size];
+	jam_outbuf = new unsigned char[jam_buf_size];
+	jam_phrase = new unsigned char[jam_dic_size];
+	if( !jam_inbuf || !jam_outbuf || !jam_phrase )
+	{
+		delete [] jam_inbuf; jam_inbuf = NULL;
+		delete [] jam_outbuf; jam_outbuf = NULL;
+		delete [] jam_phrase; jam_phrase = NULL;
+		return false;
+	}
+	jam_inpos = jam_inlen = jam_outpos = 0;
 	// •Ï”‰Šú‰»
 	bitbuf = bits = 0;
 	jam_cost_a = jam_cost_b = 0;
@@ -267,7 +324,7 @@ bool CJamTool::unjam()
 		else
 		{
 			c = write_string( old_code );
-			fputc( c,out );
+			jam_write_byte( c );
 		}
 
 		if( old_code != jam_nil )
@@ -291,6 +348,11 @@ bool CJamTool::unjam()
 		}
 	}
 
+	if( jam_outpos>0 )
+		jam_flush();
+	delete [] jam_inbuf; jam_inbuf = NULL;
+	delete [] jam_outbuf; jam_outbuf = NULL;
+	delete [] jam_phrase; jam_phrase = NULL;
 	delete [] dic;
 	return (code==EOF);
 }
@@ -416,23 +478,24 @@ unsigned char CJamTool::write_string( int code )
 {
 	unsigned char c;
 	int i = code;
+	int pos = jam_dic_size;
 	while( dic[i].dad != jam_nil )
 	{
 		int j = dic[i].dad;
 		dic[j].son = i;
+		jam_phrase[--pos] = dic[i].name;
 		i = j;
 	}
 	c = dic[i].name;
-
-	// write out the string
-	do
+	jam_phrase[--pos] = c;
+	jam_write_data( jam_phrase + pos,jam_dic_size - pos );
+	// clear the temporary son chain exactly as the old loop did
+	while( i!=jam_nil )
 	{
 		int j = dic[i].son;
 		dic[i].son = jam_nil;
-		fputc( dic[i].name, out );
 		i = j;
-	} while( i!=jam_nil );
-
+	}
 	return c;
 }
 

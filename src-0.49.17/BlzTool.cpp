@@ -261,6 +261,92 @@ unsigned int CBlzTool::blz_max_packed_size(unsigned int length)
    /* return max compressed size */
    return length + length/8 + 64;
 }
+static const unsigned char blz_gamma_lookup[256][2] = {
+	/* 00xxxxxx = 2 */
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+	{2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2}, {2, 2},
+
+	/* 0100xxxx = 4 */
+	{4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4},
+	{4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4}, {4, 4},
+
+	/* 010100xx = 8 */
+	{8, 6}, {8, 6}, {8, 6}, {8, 6},
+
+	/* 01010100 = 16  01010101 = 16+ 01010110 = 17  01010111 = 17+ */
+	{16, 8}, {16, 0}, {17, 8}, {17, 0},
+
+	/* 010110xx = 9 */
+	{9, 6}, {9, 6}, {9, 6}, {9, 6},
+
+	/* 01011100 = 18  01011101 = 18+ 01011110 = 19  01011111 = 19+ */
+	{18, 8}, {18, 0}, {19, 8}, {19, 0},
+
+	/* 0110xxxx = 5 */
+	{5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4},
+	{5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4}, {5, 4},
+
+	/* 011100xx = 10 */
+	{10, 6}, {10, 6}, {10, 6}, {10, 6},
+
+	/* 01110100 = 20  01110101 = 20+ 01110110 = 21  01110111 = 21+ */
+	{20, 8}, {20, 0}, {21, 8}, {21, 0},
+
+	/* 011110xx = 11 */
+	{11, 6}, {11, 6}, {11, 6}, {11, 6},
+
+	/* 01111100 = 22  01111101 = 22+ 01111110 = 23  01111111 = 23+ */
+	{22, 8}, {22, 0}, {23, 8}, {23, 0},
+
+	/* 10xxxxxx = 3 */
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+	{3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2}, {3, 2},
+
+	/* 1100xxxx = 6 */
+	{6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4},
+	{6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4}, {6, 4},
+
+	/* 110100xx = 12 */
+	{12, 6}, {12, 6}, {12, 6}, {12, 6},
+
+	/* 11010100 = 24  11010101 = 24+ 11010110 = 25  11010111 = 25+ */
+	{24, 8}, {24, 0}, {25, 8}, {25, 0},
+
+	/* 110110xx = 13 */
+	{13, 6}, {13, 6}, {13, 6}, {13, 6},
+
+	/* 11011100 = 26  11011101 = 26+ 11011110 = 27  11011111 = 27+ */
+	{26, 8}, {26, 0}, {27, 8}, {27, 0},
+
+	/* 1110xxxx = 7 */
+	{7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4},
+	{7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4}, {7, 4},
+
+	/* 111100xx = 14 */
+	{14, 6}, {14, 6}, {14, 6}, {14, 6},
+
+	/* 11110100 = 28  11110101 = 28+ 11110110 = 29  11110111 = 29+ */
+	{28, 8}, {28, 0}, {29, 8}, {29, 0},
+
+	/* 111110xx = 15 */
+	{15, 6}, {15, 6}, {15, 6}, {15, 6},
+
+	/* 11111100 = 30  11111101 = 30+ 11111110 = 31  11111111 = 31+ */
+	{30, 8}, {30, 0}, {31, 8}, {31, 0}
+};
+
 int CBlzTool::blz_getbit(BLZDEPACKDATA *ud)
 {
    unsigned int bit;
@@ -289,12 +375,41 @@ int CBlzTool::blz_getbit(BLZDEPACKDATA *ud)
 unsigned int CBlzTool::blz_getgamma(BLZDEPACKDATA *ud)
 {
    unsigned int result = 1;
+   unsigned int bit;
 
-   /* input gamma2-encoded bits */
+   /* Decode up to 8 bits of gamma2 code using the lookup table. */
+   if (ud->bitcount >= 8)
+   {
+      unsigned int top8 = (ud->tag >> 8) & 0x00FF;
+      int shift;
+
+      result = blz_gamma_lookup[top8][0];
+      shift = (int) blz_gamma_lookup[top8][1];
+
+      if (shift)
+      {
+         ud->tag <<= shift;
+         ud->bitcount -= (unsigned int) shift;
+         return result;
+      }
+
+      ud->tag <<= 8;
+      ud->bitcount -= 8;
+   }
+
+   /* Input gamma2-encoded bits */
    do {
+      if (ud->error) break;
+      if (result & 0x80000000u)
+      {
+         ud->error = 1;
+         break;
+      }
       result = (result << 1) + blz_getbit(ud);
       if (ud->error) break;
-   } while (blz_getbit(ud));
+      bit = (unsigned int) blz_getbit(ud);
+      if (ud->error) break;
+   } while (bit);
 
    return (result);
 }
@@ -305,7 +420,7 @@ unsigned int CBlzTool::blz_depack(const void *source,
                               unsigned int packed_length)
 {
    BLZDEPACKDATA ud;
-   unsigned int length = 1;
+   unsigned int length = 0;
 
    /* check for length == 0 */
    if (depacked_length == 0) return 0;
@@ -315,55 +430,54 @@ unsigned int CBlzTool::blz_depack(const void *source,
    ud.source_end = ud.source + packed_length;
    ud.destination = (unsigned char *)destination;
    ud.error = 0;
-   ud.bitcount = 0;
-
-   /* first byte verbatim */
-   *ud.destination++ = *ud.source++;
+   /* One zero bit left in tag: the first virtual literal. */
+   ud.bitcount = 1;
+   ud.tag = 0x4000u;
 
    /* main decompression loop */
    while (length < depacked_length && !ud.error)
    {
       if (blz_getbit(&ud))
       {
-	 /* input match length and position */
-	 unsigned int len = blz_getgamma(&ud) + 2;
-	 unsigned int pos = blz_getgamma(&ud) - 2;
+         /* input match length and position */
+         unsigned int len = blz_getgamma(&ud) + 2;
+         unsigned int pos = blz_getgamma(&ud) - 2;
 
-	 if (ud.error) break;
-	 if (ud.source >= ud.source_end)
-	 {
-	    ud.error = 1;
-	    break;
-	 }
-	 pos = (pos << 8) + *ud.source++ + 1;
+         if (ud.error) break;
+         if (ud.source >= ud.source_end)
+         {
+            ud.error = 1;
+            break;
+         }
+         pos = (pos << 8) + *ud.source++ + 1;
 
-	 /* copy match */
-	 if (pos == 0 || pos > length || len > depacked_length - length)
-	 {
-	    ud.error = 1;
-	    break;
-	 }
-	 {
-	    const unsigned char *ppos = ud.destination - pos;
-	    unsigned int i;
-	    for (i = len; i > 0; --i) *ud.destination++ = *ppos++;
-	 }
+         /* copy match */
+         if (pos == 0 || pos > length || len > depacked_length - length)
+         {
+            ud.error = 1;
+            break;
+         }
+         {
+            const unsigned char *ppos = ud.destination - pos;
+            unsigned int i;
+            for (i = len; i > 0; --i) *ud.destination++ = *ppos++;
+         }
 
-	 length += len;
+         length += len;
+      }
+      else
+      {
+         if (ud.error) break;
+         if (ud.source >= ud.source_end || length >= depacked_length)
+         {
+            ud.error = 1;
+            break;
+         }
 
-      } else {
+         /* copy literal */
+         *ud.destination++ = *ud.source++;
 
-	 if (ud.error) break;
-	 if (ud.source >= ud.source_end || length >= depacked_length)
-	 {
-	    ud.error = 1;
-	    break;
-	 }
-
-	 /* copy literal */
-	 *ud.destination++ = *ud.source++;
-
-	 length++;
+         length++;
       }
    }
 

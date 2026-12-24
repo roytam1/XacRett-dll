@@ -62,6 +62,14 @@ private:
 	unsigned char jam_prev;
 	unsigned char* jam_key;
 	int  jam_getc();
+
+	// buffered I/O
+	unsigned char *jam_inbuf, *jam_outbuf, *jam_phrase;
+	int jam_inpos, jam_inlen, jam_outpos;
+	void jam_fill();
+	void jam_flush();
+	void jam_write_byte( int c );
+	void jam_write_data( const unsigned char* data, int len );
 	bool jam_decrypt( const char* pw, unsigned short stored_crc );
 	void jam_enc_free();
 };
