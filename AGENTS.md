@@ -5306,13 +5306,17 @@ streams; no reference minizlib or new build units were added.
   patch raises `MAX_WBITS` to 16. `read_from_zlib` refills only when
   `avail_in == 0 && ztotal > 0`, and stops at `Z_STREAM_END`.
 - `fixtures`/TEMP verification: all 20 unique `dzip-selftest` archives
-  match the reference `dzip.exe` on VC6/VC4/Win64 except
-  `mini_block/exact.dz`; there the reference itself reports a CRC error
-  and writes 0 bytes, while our decoder stops at the declared 131072-byte
-  output, verifies its CRC, and matches the original `exact.txt` byte for
-  byte (deliberate fix). 40 `dzip-fuzz` archives extract byte-identical to
-  their `in.dat` on all three builds. Synthetic v1 text/binary and minimal
-  v1 demo archives match `dzip.exe`, and 116 truncated/flipped/crafted
+  match the reference `dzip.exe` on VC6/VC4/Win64 after regenerating the
+  stale `mini_block/exact.dz` with current `dzip_msvc6.exe`/`dzip_c89.exe`
+  (347 B; current `dzip.exe` makes 348 B; all verify and extract cleanly
+  with the reference). The old 1033-byte `exact.dz` had been produced by
+  an older encoder and carried a corrupt trailing zlib block; the reference
+  tools reported a CRC error and wrote 0 bytes, while our decoder stopped
+  at the declared 131072-byte output, verified its CRC, and matched the
+  original `exact.txt` byte for byte (so it also tolerates that stale
+  archive). 40 `dzip-fuzz` archives extract byte-identical to their
+  `in.dat` on all three builds. Synthetic v1 text/binary and minimal v1
+  demo archives match `dzip.exe`, and 116 truncated/flipped/crafted
   negatives exit cleanly without crash, hang, or listing overrun.
 - VC6 clean build 0 FAIL; VC4 and Win64 rebuilt. Sizes: VC6 1,699,840 ->
   1,716,224; VC4 1,920,512 -> 1,938,432; Win64 2,286,592 -> 2,292,736.
