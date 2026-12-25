@@ -138,6 +138,7 @@ bool CLzhTool::ReadHeader( unsigned char* buf )
 // ‰Šú‰»
 	*h_FileName=0;
 	sum=0,crc=0;
+	BYTE os_type=0;
 
 // ‚¾‚¢‚½‚¢‹¤’Ê‚È•”•ª
 //
@@ -219,6 +220,8 @@ bool CLzhTool::ReadHeader( unsigned char* buf )
 			return false;
 		memcpy( h_FileName,buf+22,buf[21] );
 		h_FileName[buf[21]]=0;
+		if( h_Level==1 && 24+(int)buf[21]<(int)bshdr )
+			os_type=buf[24+buf[21]];
 		// LArc 7 stores a two byte "level field" where the
 		// CRC-16 normally is, and does not store a CRC-16
 		// for those methods.
@@ -343,6 +346,11 @@ bool CLzhTool::ReadHeader( unsigned char* buf )
 			*x='\\';
 	strcat( PathName,h_FileName );
 	strcpy( h_FileName,PathName );
+	// LHARK v0.4x: level-1 header with OS byte 0x20 and -lh7-
+	// uses Kerwin Medina's own LZ77/Huffman variant (lhasa -lk7-),
+	// not the standard -lh7- algorithm.
+	if( h_Level==1 && os_type==' ' && 0==strcmp(h_Method,"-lh7-") )
+		h_Method[2]='k';
 	return true;
 
 // lha header MEMO

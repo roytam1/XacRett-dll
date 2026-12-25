@@ -276,6 +276,9 @@ bool COpenLzh::ReadHeader( unsigned char* buf )
 			*x='\\';
 	strcat( PathName,h_FileName );
 	strcpy( h_FileName,PathName );
+	// LHARK level-1 -lh7- is the private -lk7- algorithm.
+	if( h_Level==1 && h_OS==' ' && 0==strcmp(h_Method,"-lh7-") )
+		h_Method[2]='k';
 	return true;
 
 // lha header MEMO

@@ -5449,3 +5449,43 @@ updated `HaMember` fields). No reference source is vendored.
 - VC6 clean build 0 FAIL; VC4 1,940,480 -> 1,941,504 bytes; Win64
   2,296,832 -> 2,297,856 bytes; VC6 1,716,224 -> 1,720,320 bytes.
   `HaDecode.*`/`HaTool.cpp` are pure ASCII (no SJIS churn).
+
+
+## LHARK level-1 -lh7- mapped to -lk7- (lhasa rule, 2026-12-26)
+
+The workarea-root `Lhark04b.exe` is a LHARK-A SFX archive with four `-lh7-`
+members. Our provider listed it and extracted files of the right sizes but
+the **bytes were wrong**: normal LH7 and LHARK's private `-lh7-` are
+incompatible, and our header parser ignored the LHARK OS byte.
+
+- The workarea `../lhasa` reference detects LHARK in `lha_file_header.c`:
+  `header_level == 1 && os_type == ' ' (0x20) && method == "-lh7-"` ->
+  rename `compress_method[2]` to `'k'` (`-lk7-`). `lha_decoder.c` already
+  maps `-lk7-` to `lk7_decoder.c`; both files were already vendored
+  unchanged in our tree, so no new decoder source was needed.
+- Ported to both header parsers:
+  * `LzhTool.cpp:CLzhTool::ReadHeader` captures the level-1 OS byte at
+    `buf[24 + buf[21]]` into a local `os_type` and, at the end of the
+    header, changes `h_Method[2]='k'` for that condition.
+  * `OpenArchive/OpenLzh.cpp:COpenLzh::ReadHeader` already stored `h_OS`
+    for level 1 and now applies the same rename.
+  The existing `Extract` dispatch already lists `-lk7-` in the
+  `LhasaDecode` branch, so LHARK routes to lhasa's lk7 decoder while normal
+  `-lh7-` stays in the in-house `CLzhDecoder2::LH7` path (normal level-1
+  headers have a different OS byte). Listing reports mode `lk7`.
+- Verified:
+  * `Lhark04b.exe` extracts 4/4 members byte-identical to the files the SFX
+    itself wrote (`LHARK.EXE` 33267 sha `ea006a3a...`, `CHANGES.TXT` 2788
+    sha `6d23430c...`, `LHARK.TXT` 12626 sha `733df8a6...`, `FILE_ID.DIZ`
+    245 sha `26bdb828...`); old DLL produced wrong bytes for all four.
+  * `fixtures/lzh/archives/lhark04d/lh7.lzh` now gives the same `GPL-2`
+    payload as `lh5.lzh` (sha `8177f975...`), and `lh7_long.lzh` extracts
+    `LONG.TXT` 399527 bytes; `lh0.lzh`/`lh5.lzh` unchanged.
+  * Full 209-archive lhasa LZH corpus unchanged: 143 exact + 53
+    case-insensitive + 13 expected-different + 0 no-output.
+  * All 10 raw samples in `../lhasa/test/compressed/` (`lh0/lh1/lh5/lh6/lh7`
+    + `lz4/lzs/lz5/pm0/pm2`) were wrapped in minimal LZH headers and decoded
+    through the DLL to their expected lengths/CRC-32s.
+  * VC6/VC4/Win64 extraction matches; VC6 clean build 0 FAIL. Sizes: VC6
+    1,720,320; VC4 1,941,504; Win64 2,297,856 (unchanged; code fits existing
+    object slack). Shift-JIS audit clean (all high bytes preserved).
