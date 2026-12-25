@@ -5382,3 +5382,70 @@ part was its validation and extraction hardening, now ported to
   2,292,736 -> 2,296,832 bytes; VC6 stays 1,716,224 (section slack).
   Shift-JIS audit clean (all original high-byte comment lines preserved,
   no new high bytes).
+
+
+## HA (.ha): foreign archive support from lgha 2fa4288 (2026-12-26)
+
+Re-checked the workarea `../lgha` reference after commit `2fa4288` ("Add
+flexible HA archive reader and /8 DOS mode"). Ours did need updating:
+`HaDecode.{h,cpp}` / `HaTool.cpp` now read foreign `.ha` archives like
+`lgha`'s default reader; `OpenHa.cpp` needed no code change (it uses the
+updated `HaMember` fields). No reference source is vendored.
+
+- **Flexible machine headers**: after path/name read the `mdilen` byte and
+  `mdilen` bytes (`0..255`). `MSDOSMDH` (`mdtype=1`, `mdilen>=2`) takes the
+  DOS attr from `mi[1]`; `UNIXMDH` (`mdtype=2`, `mdilen>=7`) reads a U16 LE
+  mode/attr word at `mi[1..2]`, UID/GID at `mi[3..6]`, derives DOS attr
+  (`0x10` directory / `0x20` file, plus `0x01` read-only when owner-write
+  bit `0x80` is clear); unknown types, short headers and `mdilen=0` use
+  fallback `0x10` for raw method `0x2E` else `0x20`. Extra machine bytes are
+  skipped. `HaMember` gained `attr16`, `mdilen`, `mdtype`.
+- **Tombstones**: raw type `0xFF` records are parsed (fixed header + name +
+  machine bytes), payload skipped, excluded from the live count and omitted
+  from listing/extraction. Leading/interleaved/trailing tombstones work
+  (`tomb_test`, `tombedge2`). `HaOpen` scans to EOF, requires live count ==
+  archive count and exact file consumption; `HaCheckBuffer` now accepts a
+  first-record tombstone and arbitrary machine headers while still rejecting
+  bad magic/counts/lengths/truncated headers.
+- **Names preserved**: removed the old forced uppercase in `haReadZString`;
+  `0xFF` path separators still become `\`; 255 bytes each remain the limit.
+  Mixed-case/long foreign names now extract/listed as stored (old `LONG2.HA`
+  now yields `LongFileName.txt`, not `LONGFILENAME.TXT`).
+- **Timestamps now match lgha default**: replaced the LGHA legacy
+  `t - 0x3840` arithmetic with standard HA/Unix `time_t` conversion through
+  `kiutil::localtime32` to DOS local date/time (2 s resolution). This is
+  correct for Ha32/Linux foreign archives (`readha32_msdos`, `unixarc`, etc.)
+  and matches new `lgha` default; the old legacy `/8` interpretation is not
+  applied (XacRett has no `/8` switch; old LGHA archives keep identical bytes
+  but their displayed/extracted dates shift the same way new `lgha` default
+  shifts them).
+- **Special entries supported**: method `0x2F` or `UNIXMDH` mode types
+  `0x1000` FIFO / `0x2000` char / `0x6000` block / `0xA000` symlink /
+  `0xC000` socket are no longer refused up front. On Windows they extract
+  best-effort as regular files matching `lgha`'s non-privileged fallback:
+  symlink target payload without trailing NUL, FIFO empty, device raw payload,
+  unknown Unix type empty, non-UNIX special raw payload. No real symlink/FIFO/
+  device nodes are created. Directory detection follows `lgha`: raw method
+  `0x2E`, DOS attr `0x10`, or Unix mode `0x4000`; directory takes precedence
+  over special (so `special_zero.HA`'s attr-0x10 0x2F entry is a dir).
+  Removed the old raw-0x2E zero-size/crc requirement and regular-file
+  `attr&0x10` rejection to match lgha (`file_attr_dirbit.HA` and
+  `raw_type_dir.HA` now extract as directories; `raw_type_special.HA` writes
+  its 18-byte payload).
+- Verified: VC6/VC4/Win64 extraction matches `lgha.exe x` content/tree on
+  `readha32_msdos/test.ha` (8 entries, mixed case), `unixarc/u.ha` (Unix dir/
+  stored/symlink/FIFO/device), `tunix/u.ha` + `tunixx/u.ha` (tombstone +
+  unknown mdtype5 dir/special), `tomb_test/T.HA`, `tombedge2/E.HA` (trailing
+  tombstone), `mdvar2/M.HA` (mdilen 10/1/0, mdtype 2/9), `legacy8/ARC.HA`,
+  `cross_h32_t`/`cross_h32_x`, `h32case_adr`/`h32case_ad`/`h32case_ar`/
+  `h32case_a`, `h32_mix`, `ts_h32`, `sfx_h32`, `ha_long/LONG2.HA`/`TRAV.HA`
+  and all four tracked `fixtures/ha` archives; extracted timestamps match
+  `lgha` within DOS 2-second resolution. `ha_neg/` old malformed cases still
+  refuse or behave as lgha expects, except the intentionally newly supported
+  foreign/special cases; 123 mutated foreign archives finished with no crash
+  or hang. Note `tomb_h32/T.HA` has a dummy B.TXT CRC (`0x12345678`); lgha
+  writes the file despite printing CRC Error, while our strict CRC provider
+  deletes/fails (use `tomb_test`/`tombedge2` with valid CRCs).
+- VC6 clean build 0 FAIL; VC4 1,940,480 -> 1,941,504 bytes; Win64
+  2,296,832 -> 2,297,856 bytes; VC6 1,716,224 -> 1,720,320 bytes.
+  `HaDecode.*`/`HaTool.cpp` are pure ASCII (no SJIS churn).

@@ -23,18 +23,6 @@ bool CHaTool::Extract( const char* fname, const char* ddir )
 	if( !HaOpen(fname, &arc) )
 		return false;
 
-	// Special entries (method 0x2f) are reserved in the format and not
-	// produced by LGHA.  Refuse the archive up front rather than leaving
-	// a partially extracted tree.
-	for( i = 0; i < arc.nfile; i++ )
-	{
-		if( arc.files[i].is_special )
-		{
-			HaClose(&arc);
-			return false;
-		}
-	}
-
 	for( i = 0; i < arc.nfile; i++ )
 	{
 		HaMember* m = &arc.files[i];

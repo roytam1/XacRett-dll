@@ -8,7 +8,7 @@ contains**, and where they live. Built from the tracked files under
 `docs/SUPPORTED_FORMATS.md` is the format/extension/provider index; this file
 is organised by **algorithm**. A single algorithm can serve several formats.
 
-Last updated 2026-12-25.
+Last updated 2026-12-26.
 Conventions:
 
 - Paths are relative to `src-0.49.17/`.
@@ -104,7 +104,7 @@ Conventions:
 | DGC 2-D parity recovery (rows*cols + pages*rows words; fixed-key `"SecureCryptograph"` table) | `DgcDecode.cpp:DgcFindRecovery/DgcRepairRecovery` + `DgcCrypt.cpp` | `.dgcr` archives via `DgcTool.cpp`; `.dgdr` via `DgdDecode.cpp` |
 | BlakHole `.bh` container (37-byte records, no central directory, optional 12-byte PKZIP encryption header) | `BlakHoleDecode.cpp` (`BhCheckBuffer`, `BhOpen`, `BhExtract`) | `BlakHoleTool.cpp:CBlakHoleTool::Extract`, `OpenArchive/OpenBlakHole.cpp:COpenBlakHole::FindFirst` |
 | WinHKI `.hki` container (ZIP-like local/central/EOCD records, 50-byte chunked data header, per-chunk zlib/bzip2/PPMd var. H, optional FlexCompress ciphers) | `HkiDecode.cpp` (`HkiCheckBuffer`, `HkiOpen`, `HkiExtractMember`), `HkiCrypt.cpp` (`HkiCryptBuffer`, RipeMD-128/256, FlexCompress AES/Blowfish/DES/3TDES/Twofish/Square), `HkiPpmd.cpp` (`HkiPpmdDecode`) | `HkiTool.cpp:CHkiTool::Extract`, `OpenArchive/OpenHki.cpp:COpenHki::set_Find`; shared `unsqx/crypt/bf/bf_crypt.c` Blowfish core, `wzaes/wzaes.c` AES core (+ `iz_aesblk_init_hki256`), zlib inflate/adler32, libbzip2 |
-| LGHA/HA `.ha` container (sequential version-2 entries, CPY/ASC/HSC methods, MS-DOS header) | `HaDecode.cpp` (`HaCheckBuffer`, `HaOpen`, `HaExtractMember`, ASC/HSC arithmetic decoders), `HaTool.cpp`, `OpenArchive/OpenHa.cpp` | `HkiTool`-style provider; shared `zlib/zlib.h` CRC-32 only; no compression dependency added |
+| LGHA/HA `.ha` container (sequential version-2 entries, CPY/ASC/HSC methods; foreign msdos/Unix/unknown machine headers, preserved-case names, `0xFF` tombstones, best-effort special entries) | `HaDecode.cpp` (`HaCheckBuffer`, `haMemZString`, `HaOpen`, `HaExtractMember`, `haExtractSpecial`, `haTimeToDos` standard-time conversion, ASC/HSC arithmetic decoders), `HaTool.cpp`, `OpenArchive/OpenHa.cpp` | `HkiTool`-style provider; shared `zlib/zlib.h` CRC-32 only and `kiutil::localtime32`; no compression dependency added |
 | x86 E8/E9 branch filters | `sevenz/Bra86.c`, `SevenZCore.cpp:SevenZBranchDecode`, `EggAzo.cpp`, `SitxDecode.cpp:sx_x86_filter`, `uharc/UhaDecode.cpp:UhaExeFilter`, `ImpTool.cpp:e8ut_crc_write` | 7z coder graph, `EggDecode.cpp:EggArchive::DecodeAzo`, `SitxDecode.cpp:sx_decode_packed`, `UhaTool.cpp`, `ImpTool.cpp` |
 | Delta filter | `sevenz/Delta.c:Delta_Init/Delta_Decode`, `DgcDecode.cpp:DgcInverseDelta` | `SevenZCore.cpp:SevenZDeltaDecode` <- `SevenZDecode.cpp:runCoder`; `DgcDecode.cpp:DgcDecodeBlock` |
 | RLE90 | `StuffItCodec.cpp:SitRle90Decode` | `StuffIt.cpp:SitDecodeFork`, `Sit13.cpp`, `Sit15.cpp` |
@@ -217,3 +217,7 @@ longer in the workarea.
   extraction hardening follow the workarea `bga32` reference (Bga32.dll
   0.37 reconstruction); its zlib/bzip2 updates are already covered by the
   tree's zlib 1.2.13 / bzip2 1.0.8 and no reference source is vendored.
+- `HaDecode.cpp` / `HaTool.cpp` foreign `.ha` support follows the workarea
+  `lgha` reference (commit `2fa4288`): flexible machine headers, tombstones,
+  preserved-case names, standard timestamps and special-entry fallbacks; no
+  lgha source is vendored.

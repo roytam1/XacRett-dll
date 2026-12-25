@@ -20,6 +20,9 @@ struct HaMember
 	BYTE rawtype;
 	BYTE method;
 	BYTE version;
+	WORD attr16;
+	BYTE mdilen;
+	BYTE mdtype;
 	BYTE isdir;
 	BYTE is_special;
 	BYTE reserved[3];

@@ -7,10 +7,12 @@
 
 #include "stdafx.h"
 #include "HaDecode.h"
+#include "kiutil.h"
 #include "zlib/zlib.h"
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef unsigned char  ha_u8;
 typedef unsigned short ha_u16;
@@ -1182,56 +1184,19 @@ static ha_u32 haGet32( const unsigned char* p )
 	       ((ha_u32)p[2] << 16) | ((ha_u32)p[3] << 24);
 }
 
-// LGHA's HA timestamp -> packed DOS date/time (high word date, low word time).
+// Standard HA/Unix timestamp -> packed DOS date/time (high word date, low word time).
 static DWORD haTimeToDos( DWORD t )
 {
-	DWORD eax = t - 0x3840UL;
-	DWORD days, secs;
-	DWORD cycles, rem;
-	DWORD year_off, year_since_1980;
-	ha_u16 bx, cx, di;
-	DWORD ax;
-	static const ha_u16 mtab[16] =
-		{ 366, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 366, 366, 366 };
-	int i;
-
-	days = eax / 86400UL;
-	secs = eax % 86400UL;
-	cycles = days / 1461UL;
-	rem = days % 1461UL;
-	year_off = cycles * 4UL;
-	bx = 0;
-	if( rem >= 365UL ) { rem -= 365UL; bx++; }
-	if( rem >= 365UL ) { rem -= 365UL; bx++; }
-	if( rem >= 366UL ) { rem -= 366UL; bx++; }
-	year_off += bx;
-	year_since_1980 = year_off - 10UL;
-	cx = (ha_u16)(year_since_1980 << 9);
-	di = 13;
-	ax = rem;
-	for( i = 0; i < 13; i++ )
-	{
-		DWORD threshold;
-		di--;
-		threshold = mtab[di];
-		if( bx == 2 && di >= 3 ) threshold++;
-		if( ax >= threshold )
-		{
-			ax -= threshold;
-			break;
-		}
-	}
-	cx = (ha_u16)(cx + (di << 5));
-	ax++;
-	cx = (ha_u16)(cx + ax);
-	{
-		DWORD hour, minute, second;
-		hour = secs / 3600UL;
-		minute = (secs % 3600UL) / 60UL;
-		second = (secs % 60UL) / 2UL;
-		ax = ((hour & 0x1f) << 11) | ((minute & 0x3f) << 5) | (second & 0x1f);
-	}
-	return ((DWORD)cx << 16) | (ax & 0xffffUL);
+	struct tm* lt = kiutil::localtime32( t );
+	DWORD date, tim;
+	if( !lt ) return 0;
+	date = (((DWORD)(lt->tm_year - 80) & 0x7fUL) << 9);
+	date |= (((DWORD)(lt->tm_mon + 1) & 0x0fUL) << 5);
+	date |= ((DWORD)lt->tm_mday & 0x1fUL);
+	tim = (((DWORD)lt->tm_hour & 0x1fUL) << 11);
+	tim |= (((DWORD)lt->tm_min & 0x3fUL) << 5);
+	tim |= (((DWORD)(lt->tm_sec / 2)) & 0x1fUL);
+	return (date << 16) | tim;
 }
 
 static bool haValidType( BYTE rawtype, BYTE* method, BYTE* version )
@@ -1244,6 +1209,26 @@ static bool haValidType( BYTE rawtype, BYTE* method, BYTE* version )
 	return true;
 }
 
+static bool haMemZString( const unsigned char* buf, unsigned long siz,
+                          unsigned long* pos, char* out, int outsz, bool path )
+{
+	int n = 0;
+	for(;;)
+	{
+		unsigned long p = *pos;
+		int c;
+		if( p >= siz ) return false;
+		c = buf[p];
+		(*pos)++;
+		if( c == 0 ) break;
+		if( n >= outsz - 1 || n >= HA_MAX_PATHSTR ) return false;
+		if( path && c == 0xff ) c = '\\';
+		out[n++] = (char)c;
+	}
+	out[n] = 0;
+	return true;
+}
+
 bool HaCheckBuffer( const unsigned char* buf, unsigned long siz,
                     unsigned long fsize )
 {
@@ -1253,20 +1238,36 @@ bool HaCheckBuffer( const unsigned char* buf, unsigned long siz,
 	count = haGet16(buf + 2);
 	if( count == 0 ) return fsize == 4;
 	if( fsize > 0x7fffffffUL ) return false;
-	if( siz < 17 ) return false;
+	if( (unsigned long)count > (fsize - 4UL) / 20UL + 1UL ) return false;
+	if( siz < 24 ) return false;
 	{
-		BYTE raw = buf[4];
+		unsigned long pos = 4;
+		unsigned char raw = buf[pos];
 		BYTE method, version;
 		DWORD clen, olen;
-		if( !haValidType(raw, &method, &version) ) return false;
-		if( version != 2 ) return false;
-		clen = haGet32(buf + 5);
-		olen = haGet32(buf + 9);
-		if( clen > olen || olen > HA_MAX_MEMBER ) return false;
-		if( raw == 0x2e && (clen != 0 || olen != 0) ) return false;
-		if( raw == 0x20 && clen != olen ) return false;
+		char tmp[256];
+		if( raw != 0xff )
+		{
+			if( !haValidType(raw, &method, &version) || version != 2 )
+				return false;
+			clen = haGet32(buf + pos + 1);
+			olen = haGet32(buf + pos + 5);
+			if( clen > olen || olen > HA_MAX_MEMBER ) return false;
+			if( raw == 0x20 && clen != olen ) return false;
+		}
+		pos += 17;
+		if( !haMemZString(buf, siz, &pos, tmp, (int)sizeof(tmp), true) )
+			return false;
+		if( !haMemZString(buf, siz, &pos, tmp, (int)sizeof(tmp), false) )
+			return false;
+		if( pos >= siz ) return false;
+		{
+			unsigned int mdilen = buf[pos++];
+			if( mdilen > 255 || pos + mdilen > siz ) return false;
+		}
+		if( pos > fsize ) return false;
 	}
-	return siz >= 20;
+	return true;
 }
 
 static bool haReadZString( FILE* f, DWORD* pos, DWORD fsize,
@@ -1282,7 +1283,6 @@ static bool haReadZString( FILE* f, DWORD* pos, DWORD fsize,
 		if( c == EOF ) return false;
 		if( c == 0 ) break;
 		if( n >= outsz - 1 || n >= HA_MAX_PATHSTR ) return false;
-		if( c >= 'a' && c <= 'z' ) c = c - 'a' + 'A';
 		if( path && c == 0xff ) c = '\\';
 		out[n++] = (char)c;
 	}
@@ -1308,7 +1308,7 @@ bool HaOpen( const char* path, HaArchive* ar )
 	unsigned char sh[4];
 	HaMember* files = NULL;
 	DWORD pos;
-	unsigned long i;
+	unsigned long live;
 
 	if( !ar ) return false;
 	memset(ar, 0, sizeof(*ar));
@@ -1328,7 +1328,7 @@ bool HaOpen( const char* path, HaArchive* ar )
 		fclose(f);
 		return fsize == 4;
 	}
-	if( (DWORD)count > (fsize - 4) / 22 + 1 )
+	if( (DWORD)count > (fsize - 4UL) / 20UL + 1UL )
 	{
 		fclose(f);
 		return false;
@@ -1337,83 +1337,130 @@ bool HaOpen( const char* path, HaArchive* ar )
 	if( !files ) { fclose(f); return false; }
 	memset(files, 0, sizeof(HaMember) * count);
 	pos = 4;
-	for( i = 0; i < count; i++ )
+	live = 0;
+	while( pos < fsize )
 	{
 		unsigned char h[17];
 		unsigned char raw;
-		BYTE method, version;
 		DWORD clen, olen, crc, htime;
 		char spath[256], sname[256];
 		DWORD path_len, name_len;
-		int mdilen, mdtype, attr;
+		unsigned char mi[255];
+		int mdilen, mdtype;
+		unsigned char attr;
+		WORD attr16;
 		DWORD hpos = pos;
-		HaMember* m = &files[i];
+		bool deleted;
 
 		if( pos > fsize || fsize - pos < 17 ) goto fail;
 		if( fread(h, 1, 17, f) != 17 ) goto fail;
 		pos += 17;
 		raw = h[0];
-		if( !haValidType(raw, &method, &version) || version != 2 ) goto fail;
+		deleted = (raw == 0xff);
 		clen = haGet32(h + 1);
 		olen = haGet32(h + 5);
 		crc = haGet32(h + 9);
 		htime = haGet32(h + 13);
-		if( clen > olen || olen > HA_MAX_MEMBER ) goto fail;
-		if( raw == 0x20 && clen != olen ) goto fail;
+		if( !deleted )
+		{
+			BYTE method, version;
+			if( !haValidType(raw, &method, &version) || version != 2 )
+				goto fail;
+			if( clen > olen || olen > HA_MAX_MEMBER ) goto fail;
+			if( raw == 0x20 && clen != olen ) goto fail;
+		}
 		if( !haReadZString(f, &pos, fsize, spath, (int)sizeof(spath), true) )
 			goto fail;
 		if( !haReadZString(f, &pos, fsize, sname, (int)sizeof(sname), false) )
 			goto fail;
-		if( pos > fsize || fsize - pos < 3 ) goto fail;
+		if( pos > fsize || fsize - pos < 1 ) goto fail;
 		mdilen = fgetc(f);
-		mdtype = fgetc(f);
-		attr = fgetc(f);
-		pos += 3;
-		if( mdilen != 2 || mdtype != 1 || attr < 0 ) goto fail;
+		if( mdilen < 0 ) goto fail;
+		pos++;
+		if( mdilen > 0 )
+		{
+			if( pos > fsize || fsize - pos < (DWORD)mdilen ) goto fail;
+			if( fread(mi, 1, (size_t)mdilen, f) != (size_t)mdilen )
+				goto fail;
+			pos += mdilen;
+		}
+		mdtype = (mdilen > 0) ? mi[0] : 0;
+		if( mdtype == 1 && mdilen >= 2 )
+		{
+			attr = mi[1];
+			attr16 = attr;
+		}
+		else if( mdtype == 2 && mdilen >= 7 )
+		{
+			unsigned int mode;
+			attr16 = (WORD)(mi[1] | ((WORD)mi[2] << 8));
+			mode = attr16;
+			attr = 0;
+			if( (mode & 0xf000U) == 0x4000U ) attr |= 0x10;
+			else attr |= 0x20;
+			if( !(mode & 0x0080U) ) attr |= 0x01;
+		}
+		else
+		{
+			attr = ((raw & 0x0f) == 0x0e) ? 0x10 : 0x20;
+			attr16 = attr;
+		}
+
+		if( deleted )
+		{
+			if( clen > fsize - pos ) goto fail;
+			pos += clen;
+			if( fseek(f, (long)pos, SEEK_SET) != 0 ) goto fail;
+			continue;
+		}
+
 		path_len = (DWORD)strlen(spath);
 		name_len = (DWORD)strlen(sname);
 		if( name_len == 0 || path_len > HA_MAX_PATHSTR || name_len > HA_MAX_PATHSTR )
 			goto fail;
-		if( pos != hpos + 22 + path_len + name_len )
+		if( (raw == 0x21 || raw == 0x22) && olen == 0 && clen != 0 )
 			goto fail;
 		if( clen > fsize - pos ) goto fail;
-
-		m->rawtype = raw;
-		m->method = method;
-		m->version = version;
-		m->csize = clen;
-		m->usize = olen;
-		m->crc = crc;
-		m->ha_time = htime;
-		m->attr = (BYTE)attr;
-		m->data_off = pos;
-		{
-			DWORD dt = haTimeToDos(htime);
-			m->ddate = (WORD)(dt >> 16);
-			m->dtime = (WORD)(dt & 0xffff);
-		}
-		m->isdir = (BYTE)((raw == 0x2e) ? 1 : 0);
-		m->is_special = (BYTE)((raw == 0x2f) ? 1 : 0);
-		if( raw == 0x2e )
-		{
-			if( clen != 0 || olen != 0 || crc != 0 ) goto fail;
-		}
-		else if( raw == 0x2f )
-		{
-			if( clen != 0 || olen != 0 ) goto fail;
-		}
-		else
-		{
-			if( attr & 0x10 ) goto fail;
-			if( olen == 0 && clen != 0 ) goto fail;
-		}
 		if( path_len + name_len >= HA_MAX_NAME ) goto fail;
-		memcpy(m->name, spath, path_len);
-		memcpy(m->name + path_len, sname, name_len + 1);
+
+		{
+			HaMember* m = &files[live];
+			m->rawtype = raw;
+			m->method = (BYTE)(raw & 0x0f);
+			m->version = (BYTE)(raw >> 4);
+			m->csize = clen;
+			m->usize = olen;
+			m->crc = crc;
+			m->ha_time = htime;
+			m->attr = attr;
+			m->attr16 = attr16;
+			m->mdilen = (BYTE)mdilen;
+			m->mdtype = (BYTE)mdtype;
+			m->data_off = pos;
+			{
+				DWORD dt = haTimeToDos(htime);
+				m->ddate = (WORD)(dt >> 16);
+				m->dtime = (WORD)(dt & 0xffff);
+			}
+			m->isdir = (BYTE)(((raw & 0x0f) == 0x0e) ||
+			                  (attr & 0x10) ||
+			                  (mdtype == 2 && mdilen >= 7 &&
+			                   ((attr16 & 0xf000U) == 0x4000U)) ? 1 : 0);
+			m->is_special = (BYTE)(((raw & 0x0f) == 0x0f) ||
+			                       (mdtype == 2 && mdilen >= 7 &&
+			                        (((attr16 & 0xf000U) == 0x1000U) ||
+			                         ((attr16 & 0xf000U) == 0x2000U) ||
+			                         ((attr16 & 0xf000U) == 0x6000U) ||
+			                         ((attr16 & 0xf000U) == 0xa000U) ||
+			                         ((attr16 & 0xf000U) == 0xc000U))) ? 1 : 0);
+			memcpy(m->name, spath, path_len);
+			memcpy(m->name + path_len, sname, name_len + 1);
+		}
+		live++;
 		pos += clen;
 		if( fseek(f, (long)pos, SEEK_SET) != 0 ) goto fail;
 	}
-	if( pos != fsize ) goto fail;
+	if( pos != fsize || live != count ) goto fail;
 	ar->fp = f;
 	ar->files = files;
 	ar->nfile = count;
@@ -1439,6 +1486,60 @@ const char* HaMethodName( BYTE rawtype )
 	}
 }
 
+static bool haExtractSpecial( HaArchive* ar, HaMember* m, const char* outpath )
+{
+	DWORD n = m->csize;
+	unsigned char* buf = NULL;
+	DWORD outlen = n;
+	FILE* out;
+	bool ok = true;
+
+	if( n > HA_MAX_MEMBER ) return false;
+	if( m->data_off > ar->file_size || n > ar->file_size - m->data_off )
+		return false;
+	if( n > 0 )
+	{
+		buf = new unsigned char[(size_t)n + 1];
+		if( !buf ) return false;
+		if( fseek(ar->fp, (long)m->data_off, SEEK_SET) != 0 ||
+		    fread(buf, 1, (size_t)n, ar->fp) != (size_t)n )
+		{
+			delete [] buf;
+			return false;
+		}
+		buf[n] = 0;
+	}
+	if( m->mdtype == 2 && m->mdilen >= 7 )
+	{
+		unsigned int type = m->attr16 & 0xf000U;
+		if( type == 0xa000U )
+		{
+			if( n > 0 && buf[n-1] == 0 ) outlen = n - 1;
+		}
+		else if( type == 0x1000U )
+			outlen = 0;
+		else if( type == 0x2000U || type == 0x6000U )
+			outlen = n;
+		else
+			outlen = 0;
+	}
+	out = ::fopen(outpath, "wb");
+	if( !out )
+	{
+		if( buf ) delete [] buf;
+		return false;
+	}
+	if( outlen > 0 )
+	{
+		if( ::fwrite(buf, 1, (size_t)outlen, out) != (size_t)outlen )
+			ok = false;
+	}
+	if( ::fclose(out) != 0 ) ok = false;
+	if( buf ) delete [] buf;
+	if( !ok ) DeleteFileA(outpath);
+	return ok;
+}
+
 bool HaExtractMember( HaArchive* ar, unsigned long index, const char* outpath )
 {
 	HaMember* m;
@@ -1450,7 +1551,8 @@ bool HaExtractMember( HaArchive* ar, unsigned long index, const char* outpath )
 
 	if( !ar || !ar->fp || !outpath || index >= ar->nfile ) return false;
 	m = &ar->files[index];
-	if( m->isdir || m->is_special ) return false;
+	if( m->isdir ) return false;
+	if( m->is_special ) return haExtractSpecial( ar, m, outpath );
 	if( m->usize > HA_MAX_MEMBER || m->csize > HA_MAX_MEMBER ) return false;
 	if( m->rawtype == 0x20 && m->csize != m->usize ) return false;
 	out = ::fopen(outpath, "wb");
