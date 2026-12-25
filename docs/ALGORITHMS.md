@@ -8,7 +8,7 @@ contains**, and where they live. Built from the tracked files under
 `docs/SUPPORTED_FORMATS.md` is the format/extension/provider index; this file
 is organised by **algorithm**. A single algorithm can serve several formats.
 
-Last updated 2026-12-24.
+Last updated 2026-12-25.
 Conventions:
 
 - Paths are relative to `src-0.49.17/`.
@@ -84,7 +84,7 @@ Conventions:
 | BriefLZ 1.00/1.30 LZ + gamma codes (auto-detected LE/BE headers, 256-entry gamma2 LUT, safe depacker) | `BlzTool.cpp` (`CBlzTool::parse_header`, `get_uint32`, `blz_crc32`, `blz_max_packed_size`, `blz_depack`, `blz_getbit`, `blz_getgamma`), `OpenArchive/OpenBlz.cpp` | `BlzTool.cpp:CBlzTool::Check/Extract`, `OpenArchive/OpenBlz.cpp` |
 | Splay encoding (SPL) | `SplTool.cpp:CSplTool::spl_exp/splay/input_bit/spl_init` | `SplTool.cpp:CSplTool::Extract`, `OpenArchive/OpenSpl.cpp` |
 | LZX decrunch (standalone Amiga `.lzx`) | `LzxTool.cpp:CLzxTool::decrunch/extract_normal/extract_store/make_decode_table/crc_calc` | `LzxTool.cpp:CLzxTool::Extract`, `OpenArchive/OpenLzx.cpp` |
-| BGA codec selection (gzip/bzip2/NC) | `BgaTool.cpp:CBgaTool::GzDec/BzDec/NcDec/IsCompressed` | `BgaTool.cpp:CBgaTool::Extract`, `OpenArchive/OpenBga.cpp` |
+| BGA `.gza`/`.bza`: gzip/bzip2/stored member codec + strict header validation, PE-only SFX header scan, bounded temp-stream decode, path sanitizer | `BgaTool.cpp` (`CBgaTool::Check/Extract/FindHeader/ReadHeader/IsCompressed/GzDec/BzDec/NcDec`, `BgaHeaderValid`, `BgaSanitizeName`), `OpenArchive/OpenBga.cpp` (`COpenBga::FindHeader/ReadHeader/FindSub`, `OpenBgaHeaderValid`, `OpenBgaStoredMode`) | `BgaTool.cpp:CBgaTool::Extract`, `OpenArchive/OpenBga.cpp`; shared zlib `gzread` and libbzip2 `BZ2_bzRead` |
 | CPT (Compact Pro) RLE + LZH + adaptive Huffman | `CptTool.cpp:CCptTool::cpt_uncompact/cpt_rle_lzh/cpt_readHuff/gethuffbyte/cpt_get6bits` | `CptTool.cpp:CCptTool::Extract`, `OpenArchive/OpenCpt.cpp` |
 | Doom `.dz`: chunked Deflate + v3.1 DEM message reconstruction (FitzQuake/Nehahra, expanded messages, literal chunks, legacy v1) | `DzTool.cpp` (`CDzTool::decodeAll`, `init_zlib`, `fp_to_zlbuf`, `read_from_zlib`, `demDecode`, `dem_uncompress`, `dem_uncompress_block`, `demx_*`, `demv1_*`, `dz_global_write`), `OpenDz.cpp` (directory validation) | `DzTool.cpp:CDzTool::Extract`, `OpenArchive/OpenDz.cpp`; per-entry CRC `crc32 ^ 0xffffffff` |
 | IMP 1.12: BWT + LZ77 + Huffman + multimedia + E8 filters, solid units, multi-volume join, optional Blowfish (slicing-by-4 CRC, fast copies/filters) | `ImpTool.cpp` (`CImpTool::decomp`, `expand_bwt`, `expand_lz`, `load_hcodes`, `make_decode_tables`, `e8ut_crc_write`, `e8ut_crc_wr16/32`, `ReadImpHead`, `joinVolumes`, `prepareEncrypted`, `DecryptImage`, `encryptedLooksValid`, `get_dir_entry`, `extract_dir`), `ImpTool.h:calc_crc` slicing-by-4 tables | `ImpTool.cpp:CImpTool::Extract`, `OpenArchive/OpenImp.cpp`; Blowfish block core `unsqx/crypt/bf/bf_crypt.c` (`Blowfish_Init/Blowfish_Decrypt`) |
@@ -213,3 +213,7 @@ longer in the workarea.
 - `DzTool.cpp` adapts the workarea `dzip` v3.1 decoder reference (no
   reference minizlib vendored; shared tree zlib is used); `tools/askpack.c`
   is an in-tree C89 Neo_ASK packer and `AskFormat.h` holds shared validators.
+- `BgaTool.cpp` / `OpenArchive/OpenBga.cpp` validation, PE SFX scan and
+  extraction hardening follow the workarea `bga32` reference (Bga32.dll
+  0.37 reconstruction); its zlib/bzip2 updates are already covered by the
+  tree's zlib 1.2.13 / bzip2 1.0.8 and no reference source is vendored.

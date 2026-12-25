@@ -5322,3 +5322,63 @@ streams; no reference minizlib or new build units were added.
   1,716,224; VC4 1,920,512 -> 1,938,432; Win64 2,286,592 -> 2,292,736.
   Shift-JIS audit clean (all high-byte comment lines preserved; moved
   `deflate`/decoder-message/flush comments are byte-identical).
+
+
+## BGA (.gza/.bza): bga32 reference hardening (2026-12-25)
+
+Re-checked the workarea `../bga32` reconstruction (Bga32.dll 0.37). Its
+maintained zlib 1.3.1 / bzip2 1.0.8 are already covered by the tree's
+zlib 1.2.13 / bzip2 1.0.8, so no libraries were vendored; the worthwhile
+part was its validation and extraction hardening, now ported to
+`BgaTool.cpp` / `OpenArchive/OpenBga.cpp`:
+
+- Strict header validation: signature must be exact `GZIP` or `BZ2\0`
+  (mixed `GZ2\0` / `BZIP` no longer accepted), `dir_name_len` and
+  `file_name_len` are each capped at `0x104`, and checksum is the signed
+  byte sum from offset 4. `FindHeader` now tries offset 0 first and only
+  scans an appended header for PE/SFX files (`MZ` + `PE\0\0` at
+  `e_lfanew`, limit 61439 bytes), matching Bga32.dll. Non-PE files with an
+  embedded header (e.g. TEMP `bgasfx2/true_sfx.exe`, a gzip stream) are no
+  longer claimed; PE SFX (`bgasfx3/ourtrue.exe`) still extracts. Both
+  `Check` and `OpenBga` listing use the same validation.
+- Extraction integrity: payload range is checked against file size;
+  compressed payload is copied bounded by `stored_size` to a temp file
+  (`GetTempPath`/`GetTempFileName`, deleted on all paths) and decoded from
+  it (`gzread` / `BZ2_bzRead`) consuming the full stream, checking read
+  errors, `gzclose() == Z_OK`, exact output `original_size`, and `fwrite`
+  errors. Stored members require `stored_size == original_size`. Failures
+  delete the output and cause Extract to return false; clean EOF with <4
+  trailing bytes succeeds, while a truncated/bad next header (>=4 bytes)
+  fails just like the reference. (`m_Endflg` retains its original early-
+  return line and its style comment.)
+- Directory entries (`stored_size == 0 && file_name_len == 0`) create the
+  directory without opening a file and are skipped under `-j`.
+- Legacy method 0 now matches the reference: an external-extension name
+  means stored (no `stored_size == original_size` pre-check; a mismatch
+  then fails the size check), rather than falling back to compression.
+- **Path traversal fixed (real escape found during testing).** BGA now
+  runs `BgaSanitizeName` before `kiutil::pathMake`: DBCS-aware backslash
+  normalization, drive `C:` -> `C_`, leading separators stripped, every
+  dot-only segment (including the final component) rewritten to
+  underscores. Before this, `bgatrav/trav.gza`'s `C:/abs/evil2.txt` was
+  written outside the output directory as `C:\abs\evil2.txt` because
+  `pathMake` skips the drive but leaves its pointer offset stale. Now all
+  six `trav.gza` members land inside the output as `__\__\evil1.txt`,
+  `C_\abs\evil2.txt`, `ok.txt`, `root\evil4.txt`,
+  `server\share\evil3.txt`, `sub\__\evil5.txt` -- matching the bga32
+  reference's `check_path` output. Other providers' `pathMake` behaviour
+  was not changed in this commit.
+- Listing sets `dwCRC = 0`, `uFlag = 0`, `uOSType = 0`, resets `wRatio`,
+  and reports `szMode` as `stored` / `gzip` / `bzip2` instead of `BGA`.
+- Verified on VC6/VC4/Win64: all 54 unique TEMP BGA fixtures extract
+  byte-identically old vs new (existing valid data); crafted valid
+  gzip/bzip2/stored/empty/dir/multi/PE-SFX and 3 MB multi-chunk streams
+  pass; 14 crafted negative cases (mixed sig, bad checksum, huge/truncated
+  second header, truncated/short/extra gzip and bzip2 streams, stored
+  mismatch, legacy compressed, non-PE SFX) fail cleanly with no unexpected
+  output; 128 mutation fuzz cases have no crash or hang; `trav.gza`
+  sanitized tree matches on all builds; listing matches across all builds.
+  VC6 clean build 0 FAIL; VC4 1,938,432 -> 1,940,480 bytes; Win64
+  2,292,736 -> 2,296,832 bytes; VC6 stays 1,716,224 (section slack).
+  Shift-JIS audit clean (all original high-byte comment lines preserved,
+  no new high bytes).
