@@ -59,10 +59,26 @@ private:
 	void UnSqueeze();
 	void UnLz();
 	void UnLzw();
+	void UnCrush();
+	int myfgetc_left(unsigned long* left);
 	static int tolzw(void* buf,int size,unsigned long param);
 
 	int myfgetc();
 	int myfread(BYTE* buf,int len);
+	void m10_huf1_init();
+	void m10_huf2_init();
+	unsigned short m10_r16(unsigned short a);
+	void m10_w16(unsigned short a,unsigned short v);
+	unsigned short m10_huf1_decode();
+	unsigned short m10_sub1783(unsigned short bp);
+	void m10_sub1839();
+	void m10_sub175E(unsigned short bx);
+	unsigned short m10_sub1950();
+	int m10_getc();
+	void m10_fill();
+	int m10_getbit();
+	unsigned short m10_peek8();
+	unsigned short m10_consume(int n);
 	void codebuf(char* buf,int len);
 
 	void myfputc(int n);

@@ -7,6 +7,16 @@
 #define EMPTY    0xFFFF
 #define NOT_FND  0xFFFF
 
+static bool ArcIsMetaMethod( unsigned char m )
+{
+	return m==0x14 || m==0x15 || m==0x20;
+}
+
+static bool ArcIsKnownMethod( unsigned char m )
+{
+	return (m>=1 && m<=0x0b) || m==0x1e || ArcIsMetaMethod(m);
+}
+
 bool CArcTool::Check( const char* fname, unsigned long fsize )
 {
 	const unsigned char* hdr = CTool::common_buf;
@@ -18,8 +28,10 @@ bool CArcTool::Check( const char* fname, unsigned long fsize )
 
 	if( hdr[0]==0x1a )
 	{
-		if( hdr[1]==0 || (hdr[1]>0x0b && hdr[1]!=0x1e) )
+		if( !ArcIsKnownMethod(hdr[1]) )
 			return false;
+		if( ArcIsMetaMethod(hdr[1]) )
+			return true;
 		int j;
 		for( j=2; j!=15; j++ )
 			if( hdr[j]==0 )
@@ -100,7 +112,7 @@ retry:
 			case  7:	UnLz();		break;
 			case  8:
 			case  9:	UnLzw();	break;
-//			case 10:	UnCrush();	break;
+			case 10:	UnCrush();	break;
 //			case 11:	UnDistill();break;
 			}
 			fclose(out);
@@ -140,20 +152,25 @@ int CArcTool::SkipSfxStub( const BYTE* dat,unsigned long siz,int curpos )
 			continue;
 
 		// Method
-		if( hdrbuf[1]==0 || (hdrbuf[1]>0x0b && hdrbuf[1]!=0x1e) )
+		if( !ArcIsKnownMethod(hdrbuf[1]) )
 			continue;
 
 		// read filename
-		int j;
-		for( j=2; j!=15; j++ )
-			if( hdrbuf[j]==0 )
-				break;
-		if( j==15 || j==2 )
-			continue;
+		if( !ArcIsMetaMethod(hdrbuf[1]) )
+		{
+			int j;
+			for( j=2; j!=15; j++ )
+				if( hdrbuf[j]==0 )
+					break;
+			if( j==15 || j==2 )
+				continue;
+		}
 
 		unsigned long csize =
 			(hdrbuf[15])|(hdrbuf[16]<<8)|
 			(hdrbuf[17]<<16)|(hdrbuf[18]<<24);
+		if( csize>0x7FFFFFFFUL )
+			continue;
 		fseek(arc,curpos+i+29+csize,SEEK_SET);
 		if( fgetc(arc)!=0x1a )
 			continue;
@@ -168,69 +185,86 @@ bool CArcTool::ReadHeader()
 {
 	BYTE hdrbuf[29];
 
-// Magic & Method
-	if( 2!=fread(hdrbuf,1,2,arc) )
-		return false;
-	if( hdrbuf[0]!=0x1a )
-		return false;
-
-	// end of arc
-	if( hdrbuf[1]==0 )
-		return false;
-	// end of folder
-	else if( hdrbuf[1]==0x1f )
+	for(;;)
 	{
-		char *p,*pp,*ppp;
-		for( p=path,pp=path,ppp=path; *p!=0; p=CharNext(p) )
-			if( *p=='\\' )
-				{ppp=pp;pp=p+1;}
-		*ppp=0;
-		return ReadHeader();
-	}
-	// unknown method
-	else if( hdrbuf[1]>0x0b && hdrbuf[1]!=0x1e )
-		return false;
-
-// Other Data
-	if( hdrbuf[1]==1 )
-	{
-		if( 23!=fread(hdrbuf+2,1,23,arc) )
+		// Magic & Method
+		if( 2!=fread(hdrbuf,1,2,arc) )
 			return false;
-		hdrbuf[25]=hdrbuf[15],hdrbuf[26]=hdrbuf[16],
-		hdrbuf[27]=hdrbuf[17],hdrbuf[28]=hdrbuf[18];
-	}
-	else
-	{
-		if( 27!=fread(hdrbuf+2,1,27,arc) )
+		if( hdrbuf[0]!=0x1a )
 			return false;
-	}
 
-	// read filename
-	int j;
-	for( j=2; j!=15; j++ )
-		if( (hdr.name[j-2]=(char)hdrbuf[j])==0 )
-			break;
-	if( j==15 )
-		return false;
+		// end of arc
+		if( hdrbuf[1]==0 )
+			return false;
+		// end of folder
+		if( hdrbuf[1]==0x1f )
+		{
+			char *p,*pp,*ppp;
+			for( p=path,pp=path,ppp=path; *p!=0; p=CharNext(p) )
+				if( *p=='\\' )
+					{ppp=pp;pp=p+1;}
+			*ppp=0;
+			continue;
+		}
+		// unknown method
+		if( !ArcIsKnownMethod(hdrbuf[1]) )
+			return false;
 
-	// folder start
-	if( hdrbuf[1]==0x1e )
-	{
-		strcat(path,hdr.name);
-		strcat(path,"\\");
-		return ReadHeader();
-	}
+	// Other Data
+		if( hdrbuf[1]==1 )
+		{
+			if( 23!=fread(hdrbuf+2,1,23,arc) )
+				return false;
+			hdrbuf[25]=hdrbuf[15],hdrbuf[26]=hdrbuf[16],
+			hdrbuf[27]=hdrbuf[17],hdrbuf[28]=hdrbuf[18];
+		}
+		else
+		{
+			if( 27!=fread(hdrbuf+2,1,27,arc) )
+				return false;
+		}
 
-	hdr.method= hdrbuf[1];
-	hdr.csize = (hdrbuf[15]) | (hdrbuf[16]<<8) |
+		// read filename
+		int j;
+		for( j=2; j!=15; j++ )
+			if( (hdr.name[j-2]=(char)hdrbuf[j])==0 )
+				break;
+		if( j==15 )
+			return false;
+
+		unsigned long csize = (hdrbuf[15]) | (hdrbuf[16]<<8) |
 				(hdrbuf[17]<<16) | (hdrbuf[18]<<24);
-	hdr.date  = (hdrbuf[19]) | (hdrbuf[20]<<8);
-	hdr.time  = (hdrbuf[21]) | (hdrbuf[22]<<8);
-	hdr.crc   = (hdrbuf[23]) | (hdrbuf[24]<<8);
-	hdr.usize = (hdrbuf[25]) | (hdrbuf[26]<<8) |
-				(hdrbuf[27]<<16) | (hdrbuf[28]<<24);
+		if( csize>0x7FFFFFFFUL )
+			return false;
 
-	return true;
+		// folder start
+		if( hdrbuf[1]==0x1e )
+		{
+			strcat(path,hdr.name);
+			strcat(path,"\\");
+			if( csize && fseek(arc,csize,SEEK_CUR)!=0 )
+				return false;
+			continue;
+		}
+
+		// archive header / extended info / multi-volume header
+		if( ArcIsMetaMethod(hdrbuf[1]) )
+		{
+			if( csize && fseek(arc,csize,SEEK_CUR)!=0 )
+				return false;
+			continue;
+		}
+
+		hdr.method= hdrbuf[1];
+		hdr.csize = csize;
+		hdr.date  = (hdrbuf[19]) | (hdrbuf[20]<<8);
+		hdr.time  = (hdrbuf[21]) | (hdrbuf[22]<<8);
+		hdr.crc   = (hdrbuf[23]) | (hdrbuf[24]<<8);
+		hdr.usize = (hdrbuf[25]) | (hdrbuf[26]<<8) |
+					(hdrbuf[27]<<16) | (hdrbuf[28]<<24);
+
+		return true;
+	}
 }
 
 /********************************************************/
@@ -297,8 +331,11 @@ void CArcTool::myfwrite_r(BYTE* buffer,int len)
 			if( buffer[i]==0 )
 				myfputc( prevc=0x90 );
 			else
-				while( --buffer[i] )
+			{
+				BYTE cnt=buffer[i];
+				while( --cnt )
 					myfputc( prevc );
+			}
 			repeating=false;
 		}
 		else
@@ -315,6 +352,14 @@ int CArcTool::myfgetc()
 	char a=c;
 	if( pass!=NULL )codebuf(&a,1);
 	return (BYTE)a;
+}
+int CArcTool::myfgetc_left(unsigned long* left)
+{
+	if( *left==0 )return -1;
+	int c=myfgetc();
+	if( c<0 )return -1;
+	(*left)--;
+	return c;
 }
 int CArcTool::myfread(BYTE* buffer,int len)
 {
@@ -368,43 +413,66 @@ void CArcTool::UnSqueeze()
 {
 	// initialize ///////////////////
 	nd node[NUMVALS];
-	int bpos = 99,curin = 0;
+	int numnodes;
+	int i;
+	unsigned long left = hdr.csize;
+	int lo, hi, v;
 
-	int numnodes = myfgetc();
-	numnodes |= myfgetc()<<8;
-	if( numnodes<0 || numnodes>=NUMVALS )
+	lo = myfgetc_left(&left);
+	hi = myfgetc_left(&left);
+	if( lo<0 || hi<0 )
+		return;
+	numnodes = lo | (hi<<8);
+	if( numnodes<=0 || numnodes>=NUMVALS )
 		return;// error
 
-	node[0].child[0] = -(SPEOF+1);
-	node[0].child[1] = -(SPEOF+1);
-
-	int i;
 	for( i=0; i!=numnodes; i++ )
 	{
-		node[i].child[0] = myfgetc();
-		node[i].child[0] |= myfgetc()<<8;
-		node[i].child[1] = myfgetc();
-		node[i].child[1] |= myfgetc()<<8;
+		lo = myfgetc_left(&left);
+		hi = myfgetc_left(&left);
+		if( lo<0 || hi<0 ) return;
+		v = lo | (hi<<8);
+		node[i].child[0] = (short)v;
+		lo = myfgetc_left(&left);
+		hi = myfgetc_left(&left);
+		if( lo<0 || hi<0 ) return;
+		v = lo | (hi<<8);
+		node[i].child[1] = (short)v;
 	}
 
 	// un /////////////////////////////
-	for( unsigned int j=0; j!=hdr.usize; j++ )
+	int bitbuf = 0;
+	int bitcnt = 0;
+	for(;;)
 	{
-		for( i=0; i>=0; )
+		int rec = 0;
+		int sym;
+		for(;;)
 		{
-			if( ++bpos>7 )
+			int bit;
+			short child;
+			if( bitcnt==0 )
 			{
-				curin = myfgetc();
-				bpos = 0;
-				i = node[i].child[ 1&curin ];
+				bitbuf = myfgetc_left(&left);
+				if( bitbuf<0 ) return;
+				bitcnt = 8;
 			}
-			else
-				i = node[i].child[ 1&(curin>>=1) ];
+			bit = bitbuf & 1;
+			bitbuf >>= 1;
+			bitcnt--;
+			child = node[rec].child[bit];
+			if( child<0 )
+			{
+				sym = -(child+1);
+				break;
+			}
+			rec = child;
+			if( rec>=numnodes ) return;
 		}
-		i = -(i+1);
-		if( i==SPEOF )
+		// A leaf above 0xFF (normally SPEOF == 0x100) ends the stream.
+		if( sym>0xFF )
 			break;
-		myfputc_r(i);
+		myfputc_r(sym);
 	}
 }
 
@@ -430,8 +498,13 @@ void CArcTool::UnLzw()
 
 	int bits=13;
 	if( hdr.method==8 )
-		if( (lzwsize--)==0 || 12!=(bits=myfgetc()) )
+	{
+		if( (lzwsize--)==0 )
 			return;
+		bits = myfgetc();
+		if( bits<9 || bits>13 )
+			return;
+	}
 	LZWDEC* lzw=lzw_start( bits,true,tolzw,(unsigned long)this );
 	if( lzw!=NULL )
 	{
@@ -566,4 +639,521 @@ void CArcTool::UnLz()
 		}
 		oldcode = newcode;
 	}
+}
+
+
+/***************************************/
+/* Method 10 - squashed / crush        */
+/***************************************/
+
+#define ARC_M10_DG_SIZE 0x3620
+static unsigned char arc_m10_dg[ARC_M10_DG_SIZE];
+static unsigned char arc_m10_scratch[0x4000];
+static unsigned char arc_m10_huf1_sym[256];
+static unsigned char arc_m10_huf1_len[256];
+static unsigned short arc_m10_bitbuf;
+static int arc_m10_bitcnt;
+static int arc_m10_brerr;
+static unsigned long arc_m10_left;
+
+static int arc_s16(unsigned short v)
+{
+	return (v & 0x8000) ? ((int)v - 0x10000) : (int)v;
+}
+
+void CArcTool::m10_huf1_init()
+{
+	static const unsigned char inc_pos[5] = { 1, 4, 12, 24, 48 };
+	int sym, l, prev_len, code, shift, cnt, p, base, si, al;
+	int lens[64];
+
+	si = 0;
+	al = 3;
+	for( sym=0; sym<64; sym++ )
+	{
+		if( si<5 && (int)inc_pos[si]==sym )
+		{
+			al++;
+			si++;
+		}
+		lens[sym] = al;
+	}
+
+	code = 0;
+	prev_len = 0;
+	for( sym=0; sym<64; sym++ )
+	{
+		l = lens[sym];
+		if( l>prev_len )
+		{
+			code <<= (l-prev_len);
+			prev_len = l;
+		}
+		shift = 8-l;
+		base = code << shift;
+		cnt = 1 << shift;
+		for( p=0; p<cnt; p++ )
+		{
+			arc_m10_huf1_sym[base+p] = (unsigned char)sym;
+			arc_m10_huf1_len[base+p] = (unsigned char)l;
+		}
+		code++;
+	}
+}
+
+unsigned short CArcTool::m10_r16(unsigned short a)
+{
+	return (unsigned short)(arc_m10_dg[a] | ((unsigned short)arc_m10_dg[(unsigned short)(a+1)] << 8));
+}
+
+void CArcTool::m10_w16(unsigned short a,unsigned short v)
+{
+	arc_m10_dg[a] = (unsigned char)(v & 0xFF);
+	arc_m10_dg[(unsigned short)(a+1)] = (unsigned char)(v >> 8);
+}
+
+int CArcTool::m10_getc()
+{
+	if( arc_m10_left==0 )
+	{
+		arc_m10_brerr = 1;
+		return -1;
+	}
+	int c = myfgetc();
+	if( c<0 )
+	{
+		arc_m10_brerr = 1;
+		return -1;
+	}
+	arc_m10_left--;
+	return c;
+}
+
+void CArcTool::m10_fill()
+{
+	if( arc_m10_bitcnt>=8 )
+		return;
+	int c = m10_getc();
+	if( c<0 )
+		return;
+	arc_m10_bitbuf = (unsigned short)(arc_m10_bitbuf |
+		(unsigned short)((unsigned short)c << (8-arc_m10_bitcnt)));
+	arc_m10_bitcnt += 8;
+}
+
+int CArcTool::m10_getbit()
+{
+	if( arc_m10_bitcnt==0 )
+	{
+		m10_fill();
+		if( arc_m10_bitcnt==0 )
+			return 0;
+	}
+	arc_m10_bitcnt--;
+	int bit = (arc_m10_bitbuf >> 15) & 1;
+	arc_m10_bitbuf = (unsigned short)(arc_m10_bitbuf << 1);
+	return bit;
+}
+
+unsigned short CArcTool::m10_peek8()
+{
+	if( arc_m10_bitcnt<8 )
+		m10_fill();
+	return (unsigned short)((arc_m10_bitbuf >> 8) & 0xFF);
+}
+
+unsigned short CArcTool::m10_consume(int n)
+{
+	unsigned short v = 0;
+	int i;
+	for( i=0; i<n; i++ )
+		v = (unsigned short)((v << 1) | (unsigned short)m10_getbit());
+	return v;
+}
+
+unsigned short CArcTool::m10_huf1_decode()
+{
+	unsigned short p, si, extra;
+	int l;
+	p = m10_peek8();
+	l = arc_m10_huf1_len[p];
+	si = arc_m10_huf1_sym[p];
+	m10_consume(l);
+	while( si>=0x40 )
+	{
+		int bit;
+		si = (unsigned short)(si << 1);
+		bit = m10_getbit();
+		if( bit )
+			si = m10_r16((unsigned short)(si + 0x3098));
+		else
+			si = m10_r16((unsigned short)(si + 0x2E98));
+	}
+	extra = m10_consume(6);
+	return (unsigned short)(((si << 6) + extra) & 0x0FFF);
+}
+
+void CArcTool::m10_huf2_init()
+{
+	unsigned short bx, ax, si, cx, di, dx, bp;
+
+	bx = 0x4E8;
+	ax = 0;
+	for(;;)
+	{
+		m10_w16((unsigned short)(bx + 0x214E), bx);
+		m10_w16((unsigned short)(bx + 0x1C64), ax);
+		bx = (unsigned short)(bx - 2);
+		if( arc_s16(bx)<0 ) break;
+	}
+
+	si = 0;
+	cx = 0x272;
+	di = 1;
+	dx = 2;
+	for(;;)
+	{
+		bx = (unsigned short)(cx << 1);
+		ax = (unsigned short)(~si);
+		m10_w16((unsigned short)(bx + 0x2638), di);
+		m10_w16((unsigned short)(bx + 0x0DA6), ax);
+		m10_w16((unsigned short)(si + 0x2B22), bx);
+		m10_w16((unsigned short)(bx + 0x1C64), dx);
+		cx = (unsigned short)(cx - 1);
+		si = (unsigned short)(si + 2);
+		if( si>=0x274 ) break;
+	}
+
+	bp = 4;
+	bx = 2;
+	dx = 0x272;
+	m10_w16((unsigned short)(bx + 0x177A), dx);
+	for(;;)
+	{
+		di = (unsigned short)(dx << 1);
+		si = (unsigned short)(cx << 1);
+		ax = (unsigned short)(m10_r16((unsigned short)(di + 0x2636)) +
+			m10_r16((unsigned short)(di + 0x2638)));
+		m10_w16((unsigned short)(si + 0x2638), ax);
+		m10_w16((unsigned short)(si + 0x0DA6), di);
+		m10_w16((unsigned short)(di + 0x128E), si);
+		m10_w16((unsigned short)(di + 0x1290), si);
+		if( ax == m10_r16((unsigned short)(si + 0x263A)) )
+		{
+			bx = m10_r16((unsigned short)(si + 0x1C66));
+			m10_w16((unsigned short)(si + 0x1C64), bx);
+			m10_w16((unsigned short)(bx + 0x177A), si);
+		}
+		else
+		{
+			bx = m10_r16((unsigned short)(bp + 0x214E));
+			bp = (unsigned short)(bp + 2);
+			m10_w16((unsigned short)(si + 0x1C64), bx);
+			m10_w16((unsigned short)(bx + 0x177A), si);
+		}
+		dx = (unsigned short)(dx - 2);
+		cx = (unsigned short)(cx - 1);
+		if( arc_s16(cx)<0 ) break;
+	}
+	m10_w16(0x0DA3, bp);
+}
+
+unsigned short CArcTool::m10_sub1783(unsigned short bp)
+{
+	unsigned short cx, bx, ax, si, di;
+
+	cx = m10_r16((unsigned short)(bp + 0x1C64));
+	bx = cx;
+	ax = m10_r16((unsigned short)(bx + 0x177A));
+	if( ax==bp )
+	{
+		if( cx != m10_r16((unsigned short)(bp + 0x1C66)) )
+		{
+			ax = (unsigned short)(m10_r16((unsigned short)(bp + 0x2638)) + 1);
+			m10_w16((unsigned short)(bp + 0x2638), ax);
+			if( ax == m10_r16((unsigned short)(bp + 0x2636)) )
+			{
+				bx = (unsigned short)(m10_r16(0x0DA3) - 2);
+				m10_w16(0x0DA3, bx);
+				m10_w16((unsigned short)(bx + 0x214E), cx);
+				ax = m10_r16((unsigned short)(bp + 0x1C62));
+				m10_w16((unsigned short)(bp + 0x1C64), ax);
+			}
+			return m10_r16((unsigned short)(bp + 0x1290));
+		}
+		m10_w16((unsigned short)(bx + 0x177A),
+			(unsigned short)(m10_r16((unsigned short)(bx + 0x177A)) + 2));
+	}
+	else
+	{
+		m10_w16((unsigned short)(bx + 0x177A),
+			(unsigned short)(m10_r16((unsigned short)(bx + 0x177A)) + 2));
+		bx = ax;
+		si = m10_r16((unsigned short)(bp + 0x0DA6));
+		di = m10_r16((unsigned short)(bx + 0x0DA6));
+		m10_w16((unsigned short)(bp + 0x0DA6), di);
+		m10_w16((unsigned short)(bx + 0x0DA6), si);
+		if( (si & 0x8000)==0 )
+		{
+			m10_w16((unsigned short)(si + 0x1290), ax);
+			m10_w16((unsigned short)(si + 0x128E), ax);
+		}
+		else
+		{
+			si = (unsigned short)(~si);
+			m10_w16((unsigned short)(si + 0x2B22), ax);
+		}
+		if( (di & 0x8000)==0 )
+		{
+			m10_w16((unsigned short)(di + 0x1290), bp);
+			m10_w16((unsigned short)(di + 0x128E), bp);
+		}
+		else
+		{
+			di = (unsigned short)(~di);
+			m10_w16((unsigned short)(di + 0x2B22), bp);
+		}
+		bp = ax;
+	}
+
+	ax = (unsigned short)(m10_r16((unsigned short)(bp + 0x2638)) + 1);
+	m10_w16((unsigned short)(bp + 0x2638), ax);
+	if( ax != m10_r16((unsigned short)(bp + 0x2636)) )
+	{
+		bx = (unsigned short)(m10_r16(0x0DA3) + 2);
+		m10_w16(0x0DA3, bx);
+		bx = (unsigned short)(bx - 2);
+		si = m10_r16((unsigned short)(bx + 0x214E));
+		m10_w16((unsigned short)(bp + 0x1C64), si);
+		m10_w16((unsigned short)(si + 0x177A), bp);
+	}
+	else
+	{
+		ax = m10_r16((unsigned short)(bp + 0x1C62));
+		m10_w16((unsigned short)(bp + 0x1C64), ax);
+	}
+	return m10_r16((unsigned short)(bp + 0x1290));
+}
+
+void CArcTool::m10_sub1839()
+{
+	unsigned short cx, di, si, dx, ax, bx, bp;
+
+	cx = 0;
+	di = 0;
+	for(;;)
+	{
+		si = cx;
+		dx = m10_r16((unsigned short)(si + 0x0DA6));
+		if( arc_s16(dx)<0 )
+		{
+			ax = (unsigned short)(m10_r16((unsigned short)(si + 0x2638)) + 1);
+			ax = (unsigned short)(ax >> 1);
+			m10_w16((unsigned short)(di + 0x2638), ax);
+			m10_w16((unsigned short)(di + 0x0DA6), dx);
+			di = (unsigned short)(di + 2);
+		}
+		bx = m10_r16((unsigned short)(si + 0x1C64));
+		bp = bx;
+		if( m10_r16((unsigned short)(bx + 0x177A))==cx )
+		{
+			m10_w16(0x0DA3, (unsigned short)(m10_r16(0x0DA3) - 2));
+			bx = m10_r16(0x0DA3);
+			m10_w16((unsigned short)(bx + 0x214E), bp);
+		}
+		cx = (unsigned short)(cx + 2);
+		if( cx>=0x4E6 ) break;
+	}
+
+	di = (unsigned short)(di - 2);
+	cx = 0x4E4;
+	dx = 0x4E2;
+	while( arc_s16(cx)>=0 )
+	{
+		if( arc_s16(cx)>=arc_s16(dx) )
+		{
+			while( arc_s16(cx)>=arc_s16(dx) )
+			{
+				si = cx;
+				ax = m10_r16((unsigned short)(di + 0x2638));
+				m10_w16((unsigned short)(si + 0x2638), ax);
+				ax = m10_r16((unsigned short)(di + 0x0DA6));
+				m10_w16((unsigned short)(si + 0x0DA6), ax);
+				cx = (unsigned short)(cx - 2);
+				di = (unsigned short)(di - 2);
+			}
+		}
+		si = dx;
+		bx = m10_r16((unsigned short)(si + 0x2638));
+		si = (unsigned short)(si + 2);
+		bx = (unsigned short)(bx + m10_r16((unsigned short)(si + 0x2638)));
+		bp = bx;
+		bx = 0;
+		while( bp < m10_r16((unsigned short)(bx + 0x2638)) )
+		{
+			bx = (unsigned short)(bx + 2);
+		}
+		while( arc_s16(di)>=arc_s16(bx) )
+		{
+			si = cx;
+			ax = m10_r16((unsigned short)(di + 0x2638));
+			m10_w16((unsigned short)(si + 0x2638), ax);
+			ax = m10_r16((unsigned short)(di + 0x0DA6));
+			m10_w16((unsigned short)(si + 0x0DA6), ax);
+			cx = (unsigned short)(cx - 2);
+			di = (unsigned short)(di - 2);
+		}
+		si = cx;
+		m10_w16((unsigned short)(si + 0x2638), bp);
+		dx = (unsigned short)(dx + 2);
+		m10_w16((unsigned short)(si + 0x0DA6), dx);
+		dx = (unsigned short)(dx - 6);
+		cx = (unsigned short)(cx - 2);
+	}
+
+	ax = 0;
+	cx = 0;
+	for(;;)
+	{
+		si = cx;
+		bx = m10_r16((unsigned short)(si + 0x0DA6));
+		if( arc_s16(bx)<0 )
+		{
+			bx = (unsigned short)(~bx);
+			m10_w16((unsigned short)(bx + 0x2B22), cx);
+		}
+		else
+		{
+			m10_w16((unsigned short)(bx + 0x1290), cx);
+			bx = (unsigned short)(bx - 2);
+			m10_w16((unsigned short)(bx + 0x1290), cx);
+		}
+		dx = m10_r16((unsigned short)(si + 0x2638));
+		if( dx != ax )
+		{
+			bx = m10_r16(0x0DA3);
+			m10_w16(0x0DA3, (unsigned short)(bx + 2));
+			bx = m10_r16((unsigned short)(bx + 0x214E));
+			m10_w16((unsigned short)(si + 0x1C64), bx);
+			bp = bx;
+			m10_w16((unsigned short)(bx + 0x177A), cx);
+			ax = dx;
+		}
+		else
+		{
+			m10_w16((unsigned short)(si + 0x1C64), bp);
+		}
+		cx = (unsigned short)(cx + 2);
+		if( !(arc_s16(cx) < 0x4E6) ) break;
+	}
+}
+
+void CArcTool::m10_sub175E(unsigned short bx)
+{
+	unsigned short bp;
+	if( m10_r16(0x2638)==0x8000 )
+		m10_sub1839();
+	m10_w16(0x2638, (unsigned short)(m10_r16(0x2638) + 1));
+	bp = m10_r16((unsigned short)(bx + 0x2B22));
+	while( bp!=0 )
+		bp = m10_sub1783(bp);
+}
+
+unsigned short CArcTool::m10_sub1950()
+{
+	unsigned short bx;
+	int bit;
+	bx = m10_r16(0x0DA6);
+	for(;;)
+	{
+		bit = m10_getbit();
+		if( bit )
+			bx = (unsigned short)(bx - 2);
+		bx = m10_r16((unsigned short)(bx + 0x0DA6));
+		if( !(arc_s16(bx)>0) )
+			break;
+	}
+	bx = (unsigned short)(~bx);
+	m10_sub175E(bx);
+	return (unsigned short)(bx >> 1);
+}
+
+void CArcTool::UnCrush()
+{
+	unsigned short ax, length, dist, di, si, bx, p;
+	unsigned long i;
+	int bad = 0;
+	int mpos = 0;
+
+	memset(arc_m10_dg, 0, sizeof(arc_m10_dg));
+	memset(arc_m10_scratch, 0, sizeof(arc_m10_scratch));
+	arc_m10_dg[0x0D8D] = 1;
+	arc_m10_dg[0x0D8E] = 4;
+	arc_m10_dg[0x0D8F] = 0x0C;
+	arc_m10_dg[0x0D90] = 0x18;
+	arc_m10_dg[0x0D91] = 0x30;
+	for( i=0; i<0x3A; i++ )
+		arc_m10_scratch[0x1FC6 + i] = 0x20;
+
+	arc_m10_left = hdr.csize;
+	arc_m10_bitbuf = 0;
+	arc_m10_bitcnt = 0;
+	arc_m10_brerr = 0;
+
+	m10_huf1_init();
+	m10_huf2_init();
+
+	for(;;)
+	{
+		if( arc_m10_brerr )
+		{
+			bad = 1;
+			break;
+		}
+		ax = m10_sub1950();
+		if( ax >= 256 )
+		{
+			if( ax==0x100 )
+				break;
+			length = (unsigned short)(ax - 0xFE);
+			dist = m10_huf1_decode();
+			if( arc_m10_brerr )
+			{
+				bad = 1;
+				break;
+			}
+			di = (unsigned short)mpos;
+			si = (unsigned short)((di - dist - 1) & 0x1FFF);
+			if( si>di ) bx = 0x1FFF;
+			else        bx = 0xFFFF;
+			for( p=0; p<length; p++ )
+			{
+				arc_m10_scratch[di] = arc_m10_scratch[si];
+				di = (unsigned short)(di + 1);
+				si = (unsigned short)(si + 1);
+				si = (unsigned short)(si & bx);
+			}
+			if( di>=0x2000 )
+			{
+				myfwrite_r(arc_m10_scratch, 0x2000);
+				p = (unsigned short)(di - 0x2000);
+				if( p!=0 )
+					memmove(arc_m10_scratch, arc_m10_scratch + 0x2000, p);
+				di = p;
+			}
+			mpos = (int)di;
+		}
+		else
+		{
+			arc_m10_scratch[mpos] = (unsigned char)ax;
+			mpos++;
+			if( mpos>=0x2000 )
+			{
+				myfwrite_r(arc_m10_scratch, 0x2000);
+				mpos = 0;
+			}
+		}
+	}
+	if( !bad && mpos>0 )
+		myfwrite_r(arc_m10_scratch, mpos);
 }

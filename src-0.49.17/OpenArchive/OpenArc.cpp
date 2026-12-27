@@ -1,6 +1,16 @@
 #include "stdafx.h"
 #include "OpenArc.h"
 
+static bool ArcOpenIsMeta( unsigned char m )
+{
+	return m==0x14 || m==0x15 || m==0x20;
+}
+
+static bool ArcOpenIsKnown( unsigned char m )
+{
+	return (m>=1 && m<=0x0b) || m==0x1e || ArcOpenIsMeta(m);
+}
+
 bool COpenArc::FindFirst(INDIVIDUALINFO *lpSubInfo)
 {
 	*path=0;
@@ -72,20 +82,25 @@ int COpenArc::SkipSfxStub( const BYTE* dat,unsigned long siz,int curpos )
 			continue;
 
 		// Method
-		if( hdrbuf[1]==0 || (hdrbuf[1]>0x0b && hdrbuf[1]!=0x1e) )
+		if( !ArcOpenIsKnown(hdrbuf[1]) )
 			continue;
 
 		// read filename
-		int j;
-		for( j=2; j!=15; j++ )
-			if( hdrbuf[j]==0 )
-				break;
-		if( j==15 || j==2 )
-			continue;
+		if( !ArcOpenIsMeta(hdrbuf[1]) )
+		{
+			int j;
+			for( j=2; j!=15; j++ )
+				if( hdrbuf[j]==0 )
+					break;
+			if( j==15 || j==2 )
+				continue;
+		}
 
 		unsigned long csize =
 			(hdrbuf[15])|(hdrbuf[16]<<8)|
 			(hdrbuf[17]<<16)|(hdrbuf[18]<<24);
+		if( csize>0x7FFFFFFFUL )
+			continue;
 		fseek(COpenArc::fp,curpos+i+29+csize,SEEK_SET);
 		if( fgetc(COpenArc::fp)!=0x1a )
 			continue;
@@ -100,67 +115,84 @@ bool COpenArc::ReadHeader()
 {
 	BYTE hdrbuf[29];
 
-// Magic & Method
-	if( 2!=fread(hdrbuf,1,2,COpenArc::fp) )
-		return false;
-	if( hdrbuf[0]!=0x1a )
-		return false;
-
-	// end of arc
-	if( hdrbuf[1]==0 )
-		return false;
-	// end of folder
-	else if( hdrbuf[1]==0x1f )
+	for(;;)
 	{
-		char *p,*pp,*ppp;
-		for( p=path,pp=path,ppp=path; *p!=0; p=CharNext(p) )
-			if( *p=='\\' )
-				{ppp=pp;pp=p+1;}
-		*ppp=0;
-		return ReadHeader();
-	}
-	// unknown method
-	else if( hdrbuf[1]>0x0b && hdrbuf[1]!=0x1e )
-		return false;
-
-// Other Data
-	if( hdrbuf[1]==1 )
-	{
-		if( 23!=fread(hdrbuf+2,1,23,COpenArc::fp) )
+		// Magic & Method
+		if( 2!=fread(hdrbuf,1,2,COpenArc::fp) )
 			return false;
-		hdrbuf[25]=hdrbuf[15],hdrbuf[26]=hdrbuf[16],
-		hdrbuf[27]=hdrbuf[17],hdrbuf[28]=hdrbuf[18];
-	}
-	else
-	{
-		if( 27!=fread(hdrbuf+2,1,27,COpenArc::fp) )
+		if( hdrbuf[0]!=0x1a )
 			return false;
-	}
 
-	// read filename
-	int j;
-	for( j=2; j!=15; j++ )
-		if( (hdr.name[j-2]=(char)hdrbuf[j])==0 )
-			break;
-	if( j==15 )
-		return false;
+		// end of arc
+		if( hdrbuf[1]==0 )
+			return false;
+		// end of folder
+		if( hdrbuf[1]==0x1f )
+		{
+			char *p,*pp,*ppp;
+			for( p=path,pp=path,ppp=path; *p!=0; p=CharNext(p) )
+				if( *p=='\\' )
+					{ppp=pp;pp=p+1;}
+			*ppp=0;
+			continue;
+		}
+		// unknown method
+		if( !ArcOpenIsKnown(hdrbuf[1]) )
+			return false;
 
-	// folder start
-	if( hdrbuf[1]==0x1e )
-	{
-		strcat(path,hdr.name);
-		strcat(path,"\\");
-		return ReadHeader();
-	}
+	// Other Data
+		if( hdrbuf[1]==1 )
+		{
+			if( 23!=fread(hdrbuf+2,1,23,COpenArc::fp) )
+				return false;
+			hdrbuf[25]=hdrbuf[15],hdrbuf[26]=hdrbuf[16],
+			hdrbuf[27]=hdrbuf[17],hdrbuf[28]=hdrbuf[18];
+		}
+		else
+		{
+			if( 27!=fread(hdrbuf+2,1,27,COpenArc::fp) )
+				return false;
+		}
 
-	hdr.method= hdrbuf[1];
-	hdr.csize = (hdrbuf[15]) | (hdrbuf[16]<<8) |
+		// read filename
+		int j;
+		for( j=2; j!=15; j++ )
+			if( (hdr.name[j-2]=(char)hdrbuf[j])==0 )
+				break;
+		if( j==15 )
+			return false;
+
+		unsigned long csize = (hdrbuf[15]) | (hdrbuf[16]<<8) |
 				(hdrbuf[17]<<16) | (hdrbuf[18]<<24);
-	hdr.date  = (hdrbuf[19]) | (hdrbuf[20]<<8);
-	hdr.time  = (hdrbuf[21]) | (hdrbuf[22]<<8);
-	hdr.crc   = (hdrbuf[23]) | (hdrbuf[24]<<8);
-	hdr.usize = (hdrbuf[25]) | (hdrbuf[26]<<8) |
-				(hdrbuf[27]<<16) | (hdrbuf[28]<<24);
+		if( csize>0x7FFFFFFFUL )
+			return false;
 
-	return true;
+		// folder start
+		if( hdrbuf[1]==0x1e )
+		{
+			strcat(path,hdr.name);
+			strcat(path,"\\");
+			if( csize && fseek(COpenArc::fp,csize,SEEK_CUR)!=0 )
+				return false;
+			continue;
+		}
+
+		// archive header / extended info / multi-volume header
+		if( ArcOpenIsMeta(hdrbuf[1]) )
+		{
+			if( csize && fseek(COpenArc::fp,csize,SEEK_CUR)!=0 )
+				return false;
+			continue;
+		}
+
+		hdr.method= hdrbuf[1];
+		hdr.csize = csize;
+		hdr.date  = (hdrbuf[19]) | (hdrbuf[20]<<8);
+		hdr.time  = (hdrbuf[21]) | (hdrbuf[22]<<8);
+		hdr.crc   = (hdrbuf[23]) | (hdrbuf[24]<<8);
+		hdr.usize = (hdrbuf[25]) | (hdrbuf[26]<<8) |
+					(hdrbuf[27]<<16) | (hdrbuf[28]<<24);
+
+		return true;
+	}
 }

@@ -27,7 +27,7 @@ call, so keep applying them:
 
 - **Deliberate divergence where official is broken.**  We FIX official
   and say so in the per-format notes, rather than copying a defect:
-  ARC methods 4-9 (official yields nothing), YZ1 (official faults with
+  ARC methods 4-10 (official yields nothing), YZ1 (official faults with
   0xC0000005, and a gauge-index crash of ours was fixed), the 8.3
   output-name fallback, `-p<password>` for headless runs, and the
   whole `.lz`/`.xz`/`.zst`/`.tar.*` provider family.  Match official
@@ -148,6 +148,10 @@ call, so keep applying them:
 - `hyc/arc` mirror (`opencode\arc-ref`): authoritative for ARC methods
   1-9 (`arclzw.c` crunch/compress, `arcusq.c` squeeze, `arcunp.c`
   dispatch, `arcpack.c` encoder side).
+- `../xarc7` (`xarc.c`, `FORMAT.md`, `gen_test_arc.c`, sample archives,
+  `xarc_c.exe`): SEA XARC 7.12/PKUNPAK reconstruction, reference for
+  ARC methods 2-10, archive metadata headers, CRC-16 and SFX behavior;
+  study only, never vendored.
 - LZH samples: `fixtures/lzh/archives` (all methods incl. pm0-2), with
   the oracle's own expected output in `fixtures/lzh/output`.
   CAB: `opencode\cabtest`, `opencode\isbisect`. SQX: `opencode\sqxtest`.
@@ -620,8 +624,9 @@ call, so keep applying them:
   case-insensitive (use `Dictionary[string,int]` for match tables).
 - oldh/newh in the official binary are bit-identical to hyc/arc
   (strength-reduced by the compiler; verified in disassembly).
-- M10 (unknown method): official and ours both keep a 0-byte file
-  (CRC 0==0). This matches; do not "fix".
+- ARC method 10 (squashed): previously official and ours both kept a
+  0-byte file (CRC 0==0); now deliberately FIXED (see "ARC: xarc7
+  reference sync" below). The old "do not fix" note is retired.
 - `szMode`: official leaves it empty everywhere. We set readable names
   in all providers (user decision; `lh5`, `stored`/`deflate`, `m0`-`m5`,
   `crunch`, `MSZIP`, `GCA`/`SQX`/`YZ1`, ...). CAB reads per-folder
@@ -5489,3 +5494,61 @@ incompatible, and our header parser ignored the LHARK OS byte.
   * VC6/VC4/Win64 extraction matches; VC6 clean build 0 FAIL. Sizes: VC6
     1,720,320; VC4 1,941,504; Win64 2,297,856 (unchanged; code fits existing
     object slack). Shift-JIS audit clean (all high bytes preserved).
+
+
+## ARC: xarc7 reference sync (2026-12-27)
+
+Compared the workarea `../xarc7` XARC 7.12/PKUNPAK reconstruction against
+the ARC provider and ported the missing pieces/hardening.  Reference
+sources are study-only; no xarc7 source was vendored.  All 19 authentic
+xarc7 samples (methods 2/3/4/8/9/10, including `PKSQUEEZ.ARC`,
+`ARC.ARC`, `ARCDOS.ARC`, `GUS_140.ARC`, `blktofth.arc`, `fcon200.arc`,
+`QNE30.ARC`, `unsit23.arc`) now extract byte-identically to `xarc_c.exe`;
+the legacy `%TEMP%\arctest` matrix remains 18/18 MATCH.
+
+- **Archive metadata records `0x14`/`0x15`/`0x20`** are skipped in
+  `Check`, extraction `ReadHeader`, listing `ReadHeader` and both
+  `SkipSfxStub` scanner paths.  `ARC.ARC` starts with an empty-name `0x14`
+  record, and `ARCDOS.ARC` interleaves `0x15` records (with member names
+  in the name field); metadata records therefore bypass the normal member
+  name-NUL check and their `csize` payload is skipped.  `0x1E` folder
+  records also skip their payload now, and `ReadHeader` loops rather than
+  recursing on metadata/folder/pop records.  `csize > 0x7FFFFFFF` is
+  refused before `fseek` to prevent negative/sign-wrap seeks.
+- **Method 4 (`UnSqueeze`) was truncated by the old loop bound.**  The
+  decoder stopped after `hdr.usize` *decoded symbols*, but method 4 has an
+  RLE post-filter, so the pre-RLE symbol count is larger than the final
+  output size (e.g. `PKSQUEEZ.ARC`: 119694 symbols -> 119680 bytes).  It
+  now decodes until the EOF/high leaf (normally `0x100`) as the format
+  specifies, bounds all reads by `hdr.csize`, rejects malformed tree
+  indices, and performs the same `0x90` packed/RLE post-filter.  This fixes
+  `PKSQUEEZ.ARC` (previously produced no file because of the CRC failure).
+- **Method 10 (squashed / listed as `crush`) is implemented**
+  (`CArcTool::UnCrush` + `m10_*` helpers): 8 KiB sliding window with the
+  initial 0x3A spaces, adaptive 314-symbol Huffman literals/lengths/EOF,
+  static canonical distance tree, 8 KiB ring flush, then the shared
+  `0x90` RLE post-filter.  Input is streamed and bounded by `hdr.csize`;
+  malformed/truncated streams stop cleanly and fail CRC/deletion.  The
+  shared `myfwrite_r` RLE writer no longer decrements the repeat count in
+  the caller's buffer (`BYTE cnt=buffer[i]`): mutating the method-10
+  sliding window corrupted later matches on larger members (small members
+  passed, `ARC.ARC`/`ARCDOS.ARC`/`GUS_140.ARC` failed until fixed).
+- **Method 8 maxbits range.**  `UnLzw` accepted only maxbits 12; it now
+  accepts the format's 9..13 range.  `complib.cpp:lzw_start` and the
+  clear-reset in `lzw_readonce` now initialise `maxcode = 1 << 9` when
+  `maxbits == 9` (matching `limit = 1 << width` when `width == maxbits`),
+  otherwise 9-bit streams spuriously widened at dictionary full.  Tested
+  with synthetic literal-only method-8 archives for maxbits 9, 10, 11,
+  12, 13 and a small 9-bit case; all match the reference byte-exactly.
+- **Fixtures/verification.**  `xarc7` 19/19 samples byte-identical to
+  `xarc_c.exe` (and listing counts match); `gen_test_arc` archive
+  (methods 2/3/8/9/10) matches; synthetic `0x20` metadata, folder with
+  payload + `0x1f` pop, and 5000-byte `MZ` SFX stub with a `0x14` meta
+  first record extract like the reference; 338 mutated/truncated/crafted
+  ARC cases (including malformed method4 trees and method10 truncations)
+  finish without crash, hang, timeout or leftover output.  VC4 and
+  Win64 DLLs give byte-identical results on the 19 xarc7 samples and the
+  method8 maxbits matrix.  Final sizes: VC6 1,724,416; VC4 1,945,600;
+  Win64 2,305,024 bytes.  (An extra `GSARC.ARC` that appeared in the
+  external xarc7 directory at test time fails CRC in `xarc_c.exe` too
+  and was not counted.)  Shift-JIS audit clean.

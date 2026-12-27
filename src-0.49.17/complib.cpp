@@ -26,7 +26,10 @@ LZWDEC* lzw_start( int bits,bool blockmode,lzw_in proc,unsigned long param )
 
 	lzw->m_eof = false;
 	lzw->m_n_bits = INIT_BITS;
-	lzw->m_maxcode = (1<<lzw->m_n_bits) - 1;
+	if( lzw->m_n_bits == lzw->m_maxbits )
+		lzw->m_maxcode = 1 << lzw->m_n_bits;
+	else
+		lzw->m_maxcode = (1 << lzw->m_n_bits) - 1;
 	lzw->m_oldcode = -1;
 	lzw->m_finchar = 0;
 	lzw->m_posbits = 0;
@@ -111,7 +114,10 @@ resetbuf:
 			int tmp = (lzw->m_posbits-1) + (lzw->m_n_bits*8);
 			lzw->m_posbits = tmp - tmp%(lzw->m_n_bits*8);
 			lzw->m_n_bits = INIT_BITS;
-			lzw->m_maxcode = (1 << lzw->m_n_bits) - 1;
+			if( lzw->m_n_bits == lzw->m_maxbits )
+				lzw->m_maxcode = 1 << lzw->m_n_bits;
+			else
+				lzw->m_maxcode = (1 << lzw->m_n_bits) - 1;
 			goto resetbuf;
 		}
 		int incode = code;
