@@ -41,7 +41,7 @@ public:
 	CArcTool() : CTool( "Arc Extract" ){}
 
 	bool IsType( const char* ext )
-		{return 0==stricmp(ext,"arc");}
+		{return 0==stricmp(ext,"arc") || 0==stricmp(ext,"pak");}
 
 	bool Check( const char* fname, unsigned long fsize );
 	bool Extract( const char* fname, const char* ddir );
@@ -60,7 +60,16 @@ private:
 	void UnLz();
 	void UnLzw();
 	void UnCrush();
+	int DecodeSquash10();
+	void DecodeCrushed10();
+	void UnDistill();
 	int myfgetc_left(unsigned long* left);
+	void pak_lsb_init();
+	void pak_lsb_need(int n);
+	int pak_lsb_bit();
+	unsigned short pak_lsb_bits(int n);
+	unsigned short pak_lsb_peek8();
+	void pak_lsb_consume(int n);
 	static int tolzw(void* buf,int size,unsigned long param);
 
 	int myfgetc();

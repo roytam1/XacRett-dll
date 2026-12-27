@@ -7,6 +7,8 @@
 #define EMPTY    0xFFFF
 #define NOT_FND  0xFFFF
 
+static unsigned long arc_out_count;
+
 static bool ArcIsMetaMethod( unsigned char m )
 {
 	return m==0x14 || m==0x15 || m==0x20;
@@ -113,7 +115,7 @@ retry:
 			case  8:
 			case  9:	UnLzw();	break;
 			case 10:	UnCrush();	break;
-//			case 11:	UnDistill();break;
+			case 11:	UnDistill();	break;
 			}
 			fclose(out);
 			kiutil::timeSet( outname,hdr.date,hdr.time );
@@ -305,8 +307,9 @@ const static unsigned short crctab[] = {
 
 void CArcTool::myfputc(int n)
 {
-	fputc(n,out);
+	if( out!=NULL ) fputc(n,out);
 	crc = ((crc>>8)&0xff)^crctab[(crc^((BYTE)n))&0xff];
+	arc_out_count++;
 }
 void CArcTool::myfputc_r(int n)
 {
@@ -1078,7 +1081,7 @@ unsigned short CArcTool::m10_sub1950()
 	return (unsigned short)(bx >> 1);
 }
 
-void CArcTool::UnCrush()
+int CArcTool::DecodeSquash10()
 {
 	unsigned short ax, length, dist, di, si, bx, p;
 	unsigned long i;
@@ -1153,7 +1156,536 @@ void CArcTool::UnCrush()
 				mpos = 0;
 			}
 		}
+		if( arc_out_count > hdr.usize )
+		{
+			bad = 1;
+			break;
+		}
 	}
 	if( !bad && mpos>0 )
 		myfwrite_r(arc_m10_scratch, mpos);
+	if( arc_out_count > hdr.usize )
+		bad = 1;
+	return !bad;
+}
+
+
+void CArcTool::UnCrush()
+{
+	FILE* realout = out;
+	long start = ftell(arc);
+	int ok;
+
+	// First try the SEA XARC method-10 "squashed" decoder with output
+	// discarded.  The header's size and CRC identify the stream; if it
+	// does not match, decode as NoGate PAK "crushed".
+	out = NULL;
+	ppos = pass;
+	myfwrite_r(NULL, -1);
+	crc = 0;
+	arc_out_count = 0;
+	ok = DecodeSquash10();
+	if( ok && arc_out_count==hdr.usize && crc==hdr.crc )
+	{
+		out = realout;
+		fseek(arc, start, SEEK_SET);
+		ppos = pass;
+		myfwrite_r(NULL, -1);
+		crc = 0;
+		arc_out_count = 0;
+		DecodeSquash10();
+	}
+	else
+	{
+		out = realout;
+		fseek(arc, start, SEEK_SET);
+		ppos = pass;
+		myfwrite_r(NULL, -1);
+		crc = 0;
+		arc_out_count = 0;
+		DecodeCrushed10();
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Streaming LSB-first bit reader for PAK method 10 crushed /         */
+/* method 11 distilled.                                               */
+/* ------------------------------------------------------------------ */
+
+static unsigned long arc_lsb_left;
+static unsigned int arc_lsb_bitbuf;
+static int arc_lsb_bitcnt;
+static int arc_lsb_err;
+
+void CArcTool::pak_lsb_init()
+{
+	arc_lsb_left = hdr.csize;
+	arc_lsb_bitbuf = 0;
+	arc_lsb_bitcnt = 0;
+	arc_lsb_err = 0;
+}
+
+void CArcTool::pak_lsb_need(int n)
+{
+	while( arc_lsb_bitcnt<n && arc_lsb_left>0 )
+	{
+		int c = myfgetc();
+		if( c<0 )
+		{
+			arc_lsb_err = 1;
+			break;
+		}
+		arc_lsb_left--;
+		arc_lsb_bitbuf |= ((unsigned int)(unsigned char)c) << arc_lsb_bitcnt;
+		arc_lsb_bitcnt += 8;
+	}
+}
+
+int CArcTool::pak_lsb_bit()
+{
+	int bit;
+	if( arc_lsb_bitcnt==0 )
+	{
+		pak_lsb_need(1);
+		if( arc_lsb_bitcnt==0 )
+		{
+			arc_lsb_err = 1;
+			return 0;
+		}
+	}
+	bit = (int)(arc_lsb_bitbuf & 1u);
+	arc_lsb_bitbuf >>= 1;
+	arc_lsb_bitcnt--;
+	return bit;
+}
+
+unsigned short CArcTool::pak_lsb_bits(int n)
+{
+	unsigned int mask;
+	unsigned short v;
+	if( n<=0 ) return 0;
+	if( n>16 ) n = 16;
+	pak_lsb_need(n);
+	if( arc_lsb_bitcnt>=n )
+	{
+		mask = (1u << n) - 1u;
+		v = (unsigned short)(arc_lsb_bitbuf & mask);
+		arc_lsb_bitbuf >>= n;
+		arc_lsb_bitcnt -= n;
+		return v;
+	}
+	if( arc_lsb_bitcnt>0 )
+	{
+		mask = (1u << arc_lsb_bitcnt) - 1u;
+		v = (unsigned short)(arc_lsb_bitbuf & mask);
+	}
+	else
+		v = 0;
+	arc_lsb_bitbuf = 0;
+	arc_lsb_bitcnt = 0;
+	arc_lsb_err = 1;
+	return v;
+}
+
+unsigned short CArcTool::pak_lsb_peek8()
+{
+	pak_lsb_need(8);
+	return (unsigned short)(arc_lsb_bitbuf & 0xFFu);
+}
+
+void CArcTool::pak_lsb_consume(int n)
+{
+	while( n>0 )
+	{
+		int take;
+		if( arc_lsb_bitcnt==0 )
+		{
+			pak_lsb_need(1);
+			if( arc_lsb_bitcnt==0 )
+			{
+				arc_lsb_err = 1;
+				return;
+			}
+		}
+		take = (n < arc_lsb_bitcnt) ? n : arc_lsb_bitcnt;
+		arc_lsb_bitbuf >>= take;
+		arc_lsb_bitcnt -= take;
+		n -= take;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* NoGate PAK method 10 "crushed"                                     */
+/* ------------------------------------------------------------------ */
+
+#define ARC_M10C_MAX 0x1F00
+static unsigned short arc_m10c_link[ARC_M10C_MAX];
+static unsigned char arc_m10c_sym[ARC_M10C_MAX];
+static unsigned char arc_m10c_cnt[ARC_M10C_MAX];
+static unsigned char arc_m10c_pend[ARC_M10C_MAX];
+static unsigned char arc_m10c_hist[0x1F4];
+
+void CArcTool::DecodeCrushed10()
+{
+	unsigned char shift;
+	unsigned short limit;
+	unsigned char flag;
+	unsigned short node_count;
+	unsigned short prev_value;
+	unsigned short scan_pos;
+	unsigned short hist_count;
+	unsigned short ring_idx;
+	int escape_flag;
+	unsigned char last_byte;
+	int err;
+
+	memset(arc_m10c_link, 0, sizeof(arc_m10c_link));
+	memset(arc_m10c_sym, 0, sizeof(arc_m10c_sym));
+	memset(arc_m10c_cnt, 0, sizeof(arc_m10c_cnt));
+	memset(arc_m10c_pend, 0, sizeof(arc_m10c_pend));
+	memset(arc_m10c_hist, 0, sizeof(arc_m10c_hist));
+
+	pak_lsb_init();
+	shift = 1;
+	limit = 2;
+	flag = 1;
+	node_count = 0;
+	prev_value = 0;
+	scan_pos = 1;
+	hist_count = 0;
+	ring_idx = 0;
+	escape_flag = 0;
+	last_byte = 0;
+	err = 0;
+
+	while( (arc_lsb_bitcnt>0 || arc_lsb_left>0) && !arc_lsb_err && !err )
+	{
+		int n, sel;
+		unsigned short raw, value, si, term, pcount;
+		int sval, p;
+		unsigned char term_byte;
+
+		n = (int)shift;
+		sel = 0;
+		if( flag!=0 )
+		{
+			sel = pak_lsb_bit();
+			if( sel==0 ) n = 8;
+		}
+		raw = pak_lsb_bits(n);
+		if( arc_lsb_err )
+		{
+			err = 1;
+			break;
+		}
+		if( flag==0 )
+			value = (unsigned short)((int)raw - 0x100);
+		else if( sel==0 )
+			value = (unsigned short)(-(int)raw - 1);
+		else
+			value = raw;
+		if( value==0 ) break;
+		sval = arc_s16(value);
+
+		si = value;
+		if( !((si<=node_count) || (sval<=0)) ) si = 0;
+		pcount = 0;
+		while( arc_s16(si)>0 )
+		{
+			if( si>node_count || si>=ARC_M10C_MAX )
+			{
+				err = 1;
+				break;
+			}
+			arc_m10c_cnt[si] = 4;
+			if( pcount>=ARC_M10C_MAX )
+			{
+				err = 1;
+				break;
+			}
+			arc_m10c_pend[pcount++] = arc_m10c_sym[si];
+			si = arc_m10c_link[si];
+		}
+		if( err ) break;
+		term = (unsigned short)(-(int)arc_s16(si) - 1);
+		term_byte = (unsigned char)(term & 0xFF);
+		if( pcount>=ARC_M10C_MAX )
+		{
+			err = 1;
+			break;
+		}
+		arc_m10c_pend[pcount++] = term_byte;
+
+		for( p=(int)pcount-1; p>=0; p-- )
+		{
+			unsigned char outb = arc_m10c_pend[p];
+			if( escape_flag )
+			{
+				if( outb==0 )
+				{
+					myfputc(0x90);
+				}
+				else
+				{
+					unsigned short cnt = (unsigned short)(outb-1);
+					while( cnt-- )
+					{
+						myfputc((int)last_byte);
+						if( arc_out_count>hdr.usize )
+						{
+							err = 1;
+							break;
+						}
+					}
+				}
+				escape_flag = 0;
+			}
+			else
+			{
+				if( outb==0x90 )
+					escape_flag = 1;
+				else
+				{
+					last_byte = outb;
+					myfputc((int)outb);
+				}
+			}
+			if( err ) break;
+			if( arc_out_count>hdr.usize )
+			{
+				err = 1;
+				break;
+			}
+		}
+		if( err ) break;
+
+		if( prev_value!=0 )
+		{
+			int pred;
+			unsigned short node;
+
+			if( arc_m10c_hist[ring_idx]!=0 ) hist_count--;
+			if( sval>0 )
+			{
+				arc_m10c_hist[ring_idx] = 1;
+				hist_count++;
+			}
+			else
+				arc_m10c_hist[ring_idx] = 0;
+			ring_idx++;
+			if( ring_idx>0x1F3 ) ring_idx = 0;
+			pred = (hist_count < 0x177) ? 1 : 0;
+			if( pred != (int)flag )
+			{
+				flag = (unsigned char)(1-(int)flag);
+				limit = (unsigned short)(1u << shift);
+				if( flag==0 ) limit = (unsigned short)(limit - 0x100u);
+			}
+
+			if( node_count==0x1EFF )
+			{
+				unsigned short si2 = scan_pos;
+				unsigned short minv = 0x101;
+				unsigned short new_idx = 0;
+				for(;;)
+				{
+					unsigned char c;
+					si2++;
+					if( si2>0x1EFF ) si2 = 1;
+					c = arc_m10c_cnt[si2];
+					if( (unsigned short)c < minv )
+					{
+						new_idx = si2;
+						minv = (unsigned short)c;
+					}
+					c = (unsigned char)(c - 1);
+					arc_m10c_cnt[si2] = c;
+					if( c==0 || si2==scan_pos ) break;
+				}
+				scan_pos = si2;
+				node = new_idx;
+			}
+			else
+			{
+				node_count++;
+				node = node_count;
+				if( node>=limit )
+				{
+					if( shift<15 ) shift++;
+					limit = (unsigned short)(1u << shift);
+					if( flag==0 ) limit = (unsigned short)(limit - 0x100u);
+				}
+			}
+			arc_m10c_link[node] = prev_value;
+			arc_m10c_sym[node] = term_byte;
+			arc_m10c_cnt[node] = 2;
+		}
+		prev_value = value;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* NoGate PAK method 11 "distilled"                                   */
+/* ------------------------------------------------------------------ */
+
+#define ARC_M11_RING 0x2000
+#define ARC_M11_MAXNODES 0x275
+
+static unsigned short arc_m11_table[ARC_M11_MAXNODES];
+static unsigned char arc_m11_ring[ARC_M11_RING];
+
+static const unsigned char arc_m11_d_len[64] = {
+	0x03, 0x04, 0x04, 0x04, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x06, 0x06, 0x06, 0x06,
+	0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07,
+	0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07,
+	0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08
+};
+
+static const unsigned char arc_m11_d_code[256] = {
+	0x00, 0x04, 0x01, 0x18, 0x02, 0x0C, 0x05, 0x19, 0x00, 0x0D, 0x06, 0x1A, 0x03, 0x0E, 0x07, 0x30,
+	0x00, 0x08, 0x01, 0x1B, 0x02, 0x0F, 0x09, 0x1C, 0x00, 0x10, 0x0A, 0x1D, 0x03, 0x11, 0x0B, 0x31,
+	0x00, 0x04, 0x01, 0x1E, 0x02, 0x12, 0x05, 0x1F, 0x00, 0x13, 0x06, 0x20, 0x03, 0x14, 0x07, 0x32,
+	0x00, 0x08, 0x01, 0x21, 0x02, 0x15, 0x09, 0x22, 0x00, 0x16, 0x0A, 0x23, 0x03, 0x17, 0x0B, 0x33,
+	0x00, 0x04, 0x01, 0x24, 0x02, 0x0C, 0x05, 0x25, 0x00, 0x0D, 0x06, 0x26, 0x03, 0x0E, 0x07, 0x34,
+	0x00, 0x08, 0x01, 0x27, 0x02, 0x0F, 0x09, 0x28, 0x00, 0x10, 0x0A, 0x29, 0x03, 0x11, 0x0B, 0x35,
+	0x00, 0x04, 0x01, 0x2A, 0x02, 0x12, 0x05, 0x2B, 0x00, 0x13, 0x06, 0x2C, 0x03, 0x14, 0x07, 0x36,
+	0x00, 0x08, 0x01, 0x2D, 0x02, 0x15, 0x09, 0x2E, 0x00, 0x16, 0x0A, 0x2F, 0x03, 0x17, 0x0B, 0x37,
+	0x00, 0x04, 0x01, 0x18, 0x02, 0x0C, 0x05, 0x19, 0x00, 0x0D, 0x06, 0x1A, 0x03, 0x0E, 0x07, 0x38,
+	0x00, 0x08, 0x01, 0x1B, 0x02, 0x0F, 0x09, 0x1C, 0x00, 0x10, 0x0A, 0x1D, 0x03, 0x11, 0x0B, 0x39,
+	0x00, 0x04, 0x01, 0x1E, 0x02, 0x12, 0x05, 0x1F, 0x00, 0x13, 0x06, 0x20, 0x03, 0x14, 0x07, 0x3A,
+	0x00, 0x08, 0x01, 0x21, 0x02, 0x15, 0x09, 0x22, 0x00, 0x16, 0x0A, 0x23, 0x03, 0x17, 0x0B, 0x3B,
+	0x00, 0x04, 0x01, 0x24, 0x02, 0x0C, 0x05, 0x25, 0x00, 0x0D, 0x06, 0x26, 0x03, 0x0E, 0x07, 0x3C,
+	0x00, 0x08, 0x01, 0x27, 0x02, 0x0F, 0x09, 0x28, 0x00, 0x10, 0x0A, 0x29, 0x03, 0x11, 0x0B, 0x3D,
+	0x00, 0x04, 0x01, 0x2A, 0x02, 0x12, 0x05, 0x2B, 0x00, 0x13, 0x06, 0x2C, 0x03, 0x14, 0x07, 0x3E,
+	0x00, 0x08, 0x01, 0x2D, 0x02, 0x15, 0x09, 0x2E, 0x00, 0x16, 0x0A, 0x2F, 0x03, 0x17, 0x0B, 0x3F
+};
+
+void CArcTool::UnDistill()
+{
+	unsigned short count, i, raw, mask, a, di, idx, sym;
+	int bh, bit, err;
+	unsigned long out_total, write_pos;
+
+	if( hdr.csize<3 )
+		return;
+	pak_lsb_init();
+	count = pak_lsb_bits(16);
+	bh = (int)pak_lsb_bits(8);
+	if( arc_lsb_err )
+		return;
+	if( count<2 || count>ARC_M11_MAXNODES )
+		return;
+	if( bh<1 || bh>16 )
+		return;
+
+	for( i=0; i<count; i++ )
+	{
+		raw = pak_lsb_bits(bh);
+		mask = (unsigned short)(0xFFFFu >> (16-bh));
+		a = (unsigned short)(raw & mask);
+		if( a>=count )
+			a = (unsigned short)(a + (unsigned short)(0x8000u - count));
+		arc_m11_table[i] = a;
+		if( arc_lsb_err )
+			return;
+	}
+
+	memset(arc_m11_ring, 0x20, sizeof(arc_m11_ring));
+	out_total = 0;
+	write_pos = 0;
+	arc_out_count = 0;
+	err = 0;
+	for(;;)
+	{
+		di = (unsigned short)(count - 2);
+		for(;;)
+		{
+			bit = pak_lsb_bit();
+			if( arc_lsb_err )
+			{
+				err = 1;
+				break;
+			}
+			idx = (unsigned short)(di + (unsigned short)bit);
+			if( (unsigned long)idx >= count )
+			{
+				err = 1;
+				break;
+			}
+			di = arc_m11_table[idx];
+			if( di & 0x8000 )
+				break;
+		}
+		if( err ) break;
+
+		sym = (unsigned short)(di & 0x7FFF);
+		if( sym<256 )
+		{
+			arc_m11_ring[write_pos] = (unsigned char)sym;
+			write_pos = (write_pos + 1) & (ARC_M11_RING - 1);
+			out_total++;
+			myfputc((int)sym);
+			if( arc_out_count>hdr.usize )
+			{
+				err = 1;
+				break;
+			}
+		}
+		else if( sym==256 )
+		{
+			break;
+		}
+		else
+		{
+			unsigned long length = (unsigned long)sym - 254u;
+			unsigned long hist = out_total + 0x3Cu;
+			int dh;
+			unsigned short pk, extra;
+			unsigned char ci;
+			int clen;
+			unsigned long dist, j;
+
+			if( hist>0xFFFFu ) hist = 0xFFFFu;
+			if( hist>=0x2000u )
+				dh = 7;
+			else
+			{
+				unsigned long x = hist >> 5;
+				if( x==0 )
+					dh = 0;
+				else
+				{
+					dh = 0;
+					while( (x >>= 1) != 0 ) dh++;
+				}
+			}
+
+			pk = pak_lsb_peek8();
+			ci = arc_m11_d_code[pk];
+			clen = (int)arc_m11_d_len[ci];
+			pak_lsb_consume(clen);
+			extra = (dh>0) ? pak_lsb_bits(dh) : 0;
+			if( arc_lsb_err )
+			{
+				err = 1;
+				break;
+			}
+			dist = (((unsigned long)ci << dh) | (unsigned long)extra) + 1u;
+			for( j=0; j<length; j++ )
+			{
+				unsigned long src = (write_pos + ARC_M11_RING - dist) & (ARC_M11_RING - 1);
+				unsigned char outb = arc_m11_ring[src];
+				arc_m11_ring[write_pos] = outb;
+				write_pos = (write_pos + 1) & (ARC_M11_RING - 1);
+				out_total++;
+				myfputc((int)outb);
+				if( arc_out_count>hdr.usize )
+				{
+					err = 1;
+					break;
+				}
+			}
+			if( err ) break;
+		}
+	}
 }

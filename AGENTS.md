@@ -27,7 +27,7 @@ call, so keep applying them:
 
 - **Deliberate divergence where official is broken.**  We FIX official
   and say so in the per-format notes, rather than copying a defect:
-  ARC methods 4-10 (official yields nothing), YZ1 (official faults with
+  ARC methods 4-11 (official yields nothing/0-byte), YZ1 (official faults with
   0xC0000005, and a gauge-index crash of ours was fixed), the 8.3
   output-name fallback, `-p<password>` for headless runs, and the
   whole `.lz`/`.xz`/`.zst`/`.tar.*` provider family.  Match official
@@ -149,9 +149,9 @@ call, so keep applying them:
   1-9 (`arclzw.c` crunch/compress, `arcusq.c` squeeze, `arcunp.c`
   dispatch, `arcpack.c` encoder side).
 - `../xarc7` (`xarc.c`, `FORMAT.md`, `gen_test_arc.c`, sample archives,
-  `xarc_c.exe`): SEA XARC 7.12/PKUNPAK reconstruction, reference for
-  ARC methods 2-10, archive metadata headers, CRC-16 and SFX behavior;
-  study only, never vendored.
+  `xarc_c.exe`, `PAK.EXE.lst`): SEA XARC 7.12/PKUNPAK/NoGate PAK
+  reconstruction, reference for ARC methods 2-11, archive metadata
+  headers, CRC-16 and SFX behavior; study only, never vendored.
 - LZH samples: `fixtures/lzh/archives` (all methods incl. pm0-2), with
   the oracle's own expected output in `fixtures/lzh/output`.
   CAB: `opencode\cabtest`, `opencode\isbisect`. SQX: `opencode\sqxtest`.
@@ -624,9 +624,10 @@ call, so keep applying them:
   case-insensitive (use `Dictionary[string,int]` for match tables).
 - oldh/newh in the official binary are bit-identical to hyc/arc
   (strength-reduced by the compiler; verified in disassembly).
-- ARC method 10 (squashed): previously official and ours both kept a
-  0-byte file (CRC 0==0); now deliberately FIXED (see "ARC: xarc7
-  reference sync" below). The old "do not fix" note is retired.
+- ARC methods 10 (squashed/crushed) and 11 (distilled): previously
+  official and ours both kept 0-byte files (CRC 0==0); now deliberately
+  FIXED (see "ARC: xarc7 reference sync" and "ARC: PAK crushed and
+  distilled" below). The old "do not fix" note is retired.
 - `szMode`: official leaves it empty everywhere. We set readable names
   in all providers (user decision; `lh5`, `stored`/`deflate`, `m0`-`m5`,
   `crunch`, `MSZIP`, `GCA`/`SQX`/`YZ1`, ...). CAB reads per-folder
@@ -5549,6 +5550,60 @@ the legacy `%TEMP%\arctest` matrix remains 18/18 MATCH.
   finish without crash, hang, timeout or leftover output.  VC4 and
   Win64 DLLs give byte-identical results on the 19 xarc7 samples and the
   method8 maxbits matrix.  Final sizes: VC6 1,724,416; VC4 1,945,600;
-  Win64 2,305,024 bytes.  (An extra `GSARC.ARC` that appeared in the
-  external xarc7 directory at test time fails CRC in `xarc_c.exe` too
-  and was not counted.)  Shift-JIS audit clean.
+  Win64 2,305,024 bytes.  (`GSARC.ARC`, which briefly failed CRC in an
+  older xarc7 reference, is covered by the updated PAK section below.)
+  Shift-JIS audit clean.
+
+
+## ARC: PAK crushed and distilled (2026-12-27)
+
+The updated `../xarc7` adds NoGate PAK method `0x0A` "crushed" alongside
+SEA XARC method `0x0A` "squashed", method `0x0B` "distilled", and PAK sample
+archives (`ARC2PAK1.PAK`, `INTRECHO.PAK`; its `GSARC.ARC` now also passes).
+Ported into `ArcTool.cpp`; no xarc7 source was vendored.
+
+- **`.pak` extension:** `CArcTool::IsType` now accepts `arc` or `pak`.
+  Quake `PACK`/`SPAK` `.pak` files still route to `CQPakTool` (type 34)
+  because it is earlier in `DllSub` and its pass-1 Check succeeds; ARC
+  `.pak` files still win via the fallback magic check.
+- **Method 10 selection:** the same method byte carries two unrelated
+  codecs.  `CArcTool::UnCrush` first runs the existing SEA decoder
+  (`DecodeSquash10`) with output discarded (`out=NULL`, trial count in
+  `arc_out_count`); only if it succeeds with exact `hdr.usize` and
+  `hdr.crc` does it rewind the payload and decode SEA for real.  Otherwise
+  it rewinds again and runs `DecodeCrushed10` (NoGate PAK).  The trial
+  resets the password stream position (`ppos=pass`) and member RLE state
+  before each pass; `myfputc` tolerates `out==NULL` while still updating
+  CRC/count.
+- **Method 10 PAK crushed:** ported the 0x1F00-entry dictionary
+  (`link`/`sym`/`count`/`pend`) and 0x1F4 token-kind history ring with the
+  1-bit selector/raw-literal mode, `shift`/`limit` width growth, flag
+  hysteresis (`hist_count` threshold 0x177), reverse pending-byte drain
+  through the 0x90 RLE filter, and cyclic node-replacement scan.  Added a
+  guard on positive link indices and output cap at `hdr.usize`.
+- **Method 11 PAK distilled:** `CArcTool::UnDistill` reads the u16 node
+  count, `bit_width` and packed node table from an LSB-first streaming
+  reader, maps leaves to `0x8000 | (raw-count)`, decodes from root pair
+  `count-2`, and expands literals / matches (257+, length = sym-254) from
+  an 8 KiB space-initialised ring using the static `m11_d_code` /
+  `m11_d_len` distance tables and dynamic extra-bit count.  No RLE layer.
+  Output is capped at `hdr.usize`; table indices and bitstream bounds are
+  checked.
+- **Traps worth keeping:** method-10 trial requires rewind because the
+  provider streams input from `arc` (unlike xarc's in-memory buffer), and
+  must not touch the real output file during the trial; the PAK decoders
+  are LSB-first while SEA method 10 is MSB-first; method 11's three header
+  bytes are byte-aligned and reading them through the LSB reader lands on
+  bit 24; a malformed method 11 table can name huge match lengths, hence
+  the `hdr.usize` output cap.
+
+Verified: all 22 `xarc7` reference samples (20 `.arc` incl. `GSARC.ARC`
+plus `ARC2PAK1.PAK` and `INTRECHO.PAK`) extract byte-identically to the
+updated `xarc_c.exe` on VC6, VC4 and Win64; the updated `gen_test_arc`
+8-member archive (TEST2/3/4/8/9/10/10C/11) matches; the legacy
+`%TEMP%\arctest` matrix remains 18/18 MATCH; Quake `.pak` spot checks
+still report type 34; 144 PAK/method-10/11 mutation cases (truncation,
+header flips, payload flips, huge csize, malformed method-11 tables and
+random method-10 streams) finish with no crash/hang/leftover.  Final DLL
+sizes: VC6 1,724,416; VC4 1,949,184; Win64 2,310,144 bytes.  Shift-JIS
+audit clean.
