@@ -331,7 +331,15 @@ bool CImpTool::Extract( const char* fname,const char* ddir )
 		}
 
 		kiutil::timeSet( name,(WORD)(dirent.mdate),(WORD)dirent.mtime );
-		SetFileAttributes( name,(DWORD)dirent.attrib );
+		{
+			DWORD fattrs = 0;
+			if (dirent.attrib & _A_ARCH)   fattrs |= FILE_ATTRIBUTE_ARCHIVE;
+			if (dirent.attrib & _A_HIDDEN) fattrs |= FILE_ATTRIBUTE_HIDDEN;
+			if (dirent.attrib & _A_RDONLY) fattrs |= FILE_ATTRIBUTE_READONLY;
+			if (dirent.attrib & _A_SUBDIR) fattrs |= FILE_ATTRIBUTE_DIRECTORY;
+			if (dirent.attrib & _A_SYSTEM) fattrs |= FILE_ATTRIBUTE_SYSTEM;
+			SetFileAttributes( name, fattrs );
+		}
 	}
 
 	CloseImp();

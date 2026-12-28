@@ -149,8 +149,12 @@ bool CBelTool::Extract( const char* fname, const char* ddir )
 	}
 
 	// バッファ(bf2)を保存
-	kiutil::pathMake83(outname);
-	FILE* out = fopen( outname,"wb" );
+	/* Full pathMake: strips a drive/absolute prefix, rewrites dot-only
+	   components and keeps the output inside the extraction directory.
+	   pathMake83 alone left a hostile header extension able to contain
+	   separators and write outside it. */
+	char* oname = kiutil::pathMake(outname);
+	FILE* out = fopen( oname,"wb" );
 	if( !out )
 	{
 		delete [] bf2;

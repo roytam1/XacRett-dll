@@ -226,21 +226,23 @@ bool CZipTool::Extract( const char* fname,const char* ddir )
 		}
 		else
 		{
-			/* Refuse loudly instead of silently skipping, except for
-			   directory entries which have no file content. An empty
-			   name (dir stripped by -j) with no data is skipped. */
+			/* A NULL fopen here is usually the overwrite callback declining
+			   an existing member (No / No All / Cancel / -o2): skip it and
+			   keep walking.  Only a genuine open failure with no existing
+			   target is loud.  Directory entries and empty -j names are
+			   skipped as before. */
 			if (lstrlen(name) == 0) {
 				if (hdr.csz == 0) { fseek(zip, posnext, SEEK_SET); continue; }
 				fclose(zip); return false;
 			}
 			size_t nl = lstrlen(name);
 			bool isdir = (nl > 0 && (name[nl-1] == '/' || name[nl-1] == '\\'));
-			if (!isdir) {
-				DWORD at = GetFileAttributes(name);
-				isdir = (at != 0xFFFFFFFF && (at & FILE_ATTRIBUTE_DIRECTORY));
-			}
-			if (!isdir)
-				{ fclose(zip); return false; }
+			DWORD at = GetFileAttributes(name);
+			if (at != 0xFFFFFFFF)
+				isdir = (at & FILE_ATTRIBUTE_DIRECTORY) != 0;
+			if (at != 0xFFFFFFFF || isdir)
+				{ fseek(zip, posnext, SEEK_SET); continue; }
+			fclose(zip); return false;
 		}
 		if(kiutil::getfilesize(name)<hdr.usz)
 		{
@@ -303,10 +305,15 @@ bool CZipTool::read_init( const char* pwd, ZipLocalHeader* hdr )
 	{
 		zc.DecodeBuffer( eh, RAND_HEAD_LEN );
 
-		// The password check byte is a single byte taken from the PKWARE encryption header.
-		BYTE checkerval = BYTE(hdr->exl ? hdr->tim>>8 : hdr->crc>>24);
-		BYTE checkedval = eh[RAND_HEAD_LEN-1];
-		if( checkedval == checkerval )
+		/* PKWARE selects the check value with general-purpose bit 3
+		   (data descriptor), not the extra-field length: bit 3 set uses
+		   the DOS time, clear uses the high 16 bits of the CRC.  Some
+		   writers (7-Zip, upstream 0.51) only fill the last byte while
+		   original PKZIP/0.49.17 tests the two-byte little-endian value;
+		   accept either form. */
+		WORD checkerval = (WORD)((hdr->flg & 8) ? hdr->tim : (WORD)(hdr->crc >> 16));
+		if( eh[RAND_HEAD_LEN-1] == (BYTE)(checkerval >> 8) ||
+		    (WORD)(eh[RAND_HEAD_LEN-2] | (eh[RAND_HEAD_LEN-1] << 8)) == checkerval )
 			ans = true;
 	}
 

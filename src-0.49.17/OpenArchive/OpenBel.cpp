@@ -12,6 +12,34 @@ bool COpenBel::FindFirst(INDIVIDUALINFO *lpSubInfo)
 	}
 	FindClose( h );
 	lstrcpy(lpSubInfo->szFileName,find.cFileName );
+	{
+		/* BEL stores the output extension in header bytes 5..7; listing
+		   must report the extracted name (e.g. LICENCE.txt), not the
+		   archive name with .bel.  Same rename rule as CBelTool::Extract. */
+		int y, d;
+		kiutil::pathSplit(find.cFileName, &y, &d);
+		char* out = lpSubInfo->szFileName;
+		int cap = (int)sizeof(lpSubInfo->szFileName);
+		if (d < 0)
+		{
+			int n = lstrlen(out);
+			if (n + 4 < cap)
+			{
+				out[n] = '.';
+				out[n+1] = (char)COpenBel::common_buf[5];
+				out[n+2] = (char)COpenBel::common_buf[6];
+				out[n+3] = (char)COpenBel::common_buf[7];
+				out[n+4] = '\0';
+			}
+		}
+		else if (d + 4 < cap)
+		{
+			out[d+1] = (char)COpenBel::common_buf[5];
+			out[d+2] = (char)COpenBel::common_buf[6];
+			out[d+3] = (char)COpenBel::common_buf[7];
+			out[d+4] = '\0';
+		}
+	}
 	lpSubInfo->dwCRC = 0;
 
 	lpSubInfo->dwCompressedSize = (DWORD)filelength(fileno(COpenBel::fp));

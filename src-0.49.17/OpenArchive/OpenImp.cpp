@@ -102,26 +102,28 @@ bool COpenImp::Find_Sub(INDIVIDUALINFO *lpSubInfo)
 	lpSubInfo->wDate=dirent.mdate;
 	lpSubInfo->wTime=dirent.mtime;
 	{
-        lstrcpy(lpSubInfo->szAttribute,"----W");
+		/* 0.49.17 fixed the swapped read-only/directory columns:
+		   A H R D S (0.49.11 wrote D/R into the wrong slots). */
+        lstrcpy(lpSubInfo->szAttribute,"-----");
         if (dirent.attrib & _A_ARCH)
         {
             lpSubInfo->szAttribute[0] = 'A';
         }
-        if (dirent.attrib & _A_RDONLY)
-        {
-            lpSubInfo->szAttribute[4] = 'R';
-        }
         if (dirent.attrib & _A_HIDDEN)
         {
-            lpSubInfo->szAttribute[2] = 'H';
+            lpSubInfo->szAttribute[1] = 'H';
         }
-        if (dirent.attrib & _A_SYSTEM)
+        if (dirent.attrib & _A_RDONLY)
         {
-            lpSubInfo->szAttribute[3] = 'S';
+            lpSubInfo->szAttribute[2] = 'R';
         }
         if (dirent.attrib & _A_SUBDIR)
         {
-            lpSubInfo->szAttribute[1] = 'D';
+            lpSubInfo->szAttribute[3] = 'D';
+        }
+        if (dirent.attrib & _A_SYSTEM)
+        {
+            lpSubInfo->szAttribute[4] = 'S';
         }
     }
 	return true;

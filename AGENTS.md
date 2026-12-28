@@ -5725,3 +5725,74 @@ the wild archive byte-for-byte; generated v1 and v2 7-member test archives
 input / 32-byte name fail cleanly without leaving an output.  `fixtures/zac/
 README.md`, `fixtures/README.md`, `docs/SUPPORTED_FORMATS.md` and
 `docs/ALGORITHMS.md` updated.
+
+## 0.49.12-0.49.17 changelog audit (2026-12-28)
+
+Audited every supplied changelog item against the tree and the official
+0.49.17 binary (`XacRett.dll` / `XacRett.lst`) and fixed the gaps.
+
+- **0.49.17 BEL `FindFirst` extension** (`COpenBel::FindFirst`): listing
+  copied the archive basename (`LICENCE.bel`).  It now mirrors the
+  extractor/`PathRenameExtensionA` rule using header bytes 5..7, so
+  `fixtures/bel/LICENCE.bel` lists as `LICENCE.txt` like official.
+- **0.49.17 BEL arbitrary-path extraction** (`CBelTool::Extract`): it
+  only called `pathMake83`, leaving header extension bytes able to carry
+  separators/dots.  It now calls full `kiutil::pathMake` and opens the
+  returned pointer; a crafted `.bel` with extension bytes `..\x` lands
+  under `<out>\__\x` with nothing written to the parent.
+- **0.49.17 IMP file attributes** (`OpenImp.cpp`, `ImpTool.cpp`): listing
+  used the house `----W` layout and extraction passed the raw 16-bit
+  field.  Restored official 0.49.17 `"-----"` columns `A H R D S`
+  (archive/hidden/readonly/directory/system) and extraction masks to the
+  five valid `FILE_ATTRIBUTE_*` bits.  Verified against official on
+  `fixtures/imp` and a TEMP `imp112/imp.exe` archive with R/H/S attrs
+  (`AHR--`, `A-R--`, `A----`, `AHR-S`; extracted attributes identical).
+- **0.49.16 YZ1 listing**: already fixed by `YzFile_DecodeHeader`; rechecked
+  against official on `yzenc-mixed.yz1`/`yzenc.yz1` (names/sizes match;
+  all-empty and encrypted safe listings unchanged).
+- **0.49.15 relative archive paths** (`SplitCmdLine.cpp`): archive and
+  output-directory tokens are resolved to absolute paths with
+  `GetFullPathNameA` before MeltArchive's chdir, so relative archive names
+  work with relative destinations.
+- **0.49.15 nonexistent output directory** (`XacRett.cpp`): `MakeDirPath`
+  recursively creates the destination chain (no IMAGEHLP import, keeping
+  the 95/NT4 floor) before `SetCurrentDirectory`; failure now restores the
+  original CWD and returns `ERROR_CANNOT_WRITE` instead of extracting into
+  the CWD.  Verified `new\deep\out` relative and nested extraction.
+- **0.49.15 overwrite confirmation dialog** (`XacRett.rc`, `resource.h`,
+  `XacRett.cpp`): replaced the Yes/No MessageBox with official-style
+  `IDD_OVERWRITE` (dialog 106; controls 1006 current short path, 1007
+  target name; buttons `IDC_OVERWRITE_YES=3`, `NO=4`, `YESALL=5`,
+  `NOALL=6`, `IDCANCEL=2`), Japanese and English language blocks.  Button
+  semantics verified interactively: 3 overwrites, 4 skips, 5 overwrites
+  all, 6 skips all, 2 cancels with `ERROR_USER_CANCEL` (0x8020).  ZIP's
+  loud-fopen branch now skips existing destinations declined by the
+  callback instead of returning 0x8013, matching official for No/NoAll
+  and making -o2 work.
+- **0.49.14 DCLImplode ZIP extraction / PPMd ZIP** and **0.49.13
+  DCLImplode ZIP**: re-verified `m10_dcl.zip` (3 members, incl. empty path
+  via `pkdcl_explode_ex`), `ppmd_o4_m1.zip`/PPMd freeze/cutoff fixtures,
+  `runzipmatrix.py` all pass.
+- **0.49.13 SQX garbage folder**: `CSqxTool::Extract` prepended `ddir`
+  after MeltArchive had already chdir'ed there, doubling relative
+  destinations (`out\out\...`).  `ArcStruct.szOutPath` is now empty;
+  relative destination extraction produces one correct tree with no
+  `out/out`.
+- **0.49.13 `unrarsrc-3.5.3.tar.gz`**: extracted through the tar.gz
+  provider on VC6, VC4 and Win64; all 125 members match Python's tarfile
+  oracle byte-for-byte.
+- **0.49.12 passworded ZIP / BZip2 / Deflate64**: ZIP `read_init` used
+  `hdr->exl` (extra-field length!) to choose the check byte.  Fixed to
+  `hdr->flg & 8` and accept both the 1-byte form (7-Zip/upstream 0.51)
+  and the official 2-byte little-endian form.  Verified extra-field and
+  data-descriptor ZipCrypto fixtures plus authentic 7-Zip `-tzip
+  -mem=ZipCrypto`; wrong passwords reject with no output.  BZip2/Deflate64
+  fixtures already pass.
+
+Verification: full clean VC6 build (312 inputs, 0 FAIL) and link; full
+clean VC4 compile + resource (all touched units clean) and manual wrapped
+response-file link (NMAKE inline rsp hits VC4 LNK1170 in this
+environment) -> VC4 DLL; clean Win64 AMD64 build -> Win64 DLL (11/11
+exports, version 0.49.17).  Sizes: VC6 1,728,512; VC4 1,952,256; Win64
+2,314,240.  `runzipmatrix.py` matches baseline; `runnewmatrix.py` shows
+only the documented six stale zstd-sandwich expectations.

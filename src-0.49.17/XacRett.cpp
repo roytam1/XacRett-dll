@@ -234,6 +234,68 @@ static void SetDlgItemPathCompat(HWND dlg, int id, LPCSTR path)
 	else SetDlgItemTextA(dlg, id, path);
 }
 
+
+/* Create the destination directory chain ourselves so we do not need
+   IMAGEHLP!MakeSureDirectoryPathExists (static import would break the
+   95/NT4 import floor).  Mirrors the 0.49.15 fix. */
+static void MakeDirPath(LPCSTR path)
+{
+	char buf[MAX_PATH];
+	if( path==NULL || *path=='\0' )
+		return;
+	lstrcpyn(buf, path, sizeof(buf));
+	int len = lstrlen(buf);
+	while( len>0 && (buf[len-1]=='\\' || buf[len-1]=='/') )
+	{
+		if( len==1 || (len==3 && buf[1]==':') )
+			break;
+		buf[--len] = '\0';
+	}
+	if( buf[0]=='\0' )
+		return;
+	for( char* p=buf; *p!='\0'; p=CharNextA(p) )
+	{
+		if( *p!='\\' && *p!='/' )
+			continue;
+		if( p==buf )
+			continue;
+		if( p==buf+1 && (buf[0]=='\\' || buf[0]=='/') )
+			continue;
+		if( p==buf+2 && buf[1]==':' )
+			continue;
+		char save = *p;
+		*p = '\0';
+		CreateDirectoryA(buf, NULL);
+		*p = save;
+	}
+	CreateDirectoryA(buf, NULL);
+}
+
+/* 0.49.15 overwrite confirmation dialog (template IDD_OVERWRITE). */
+static BOOL CALLBACK OverwriteProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+	if( msg==WM_INITDIALOG )
+	{
+		char cwd[MAX_PATH];
+		char shortcwd[MAX_PATH];
+		shortcwd[0] = '\0';
+		if( GetCurrentDirectoryA(sizeof(cwd), cwd) )
+		{
+			if( !GetShortPathNameA(cwd, shortcwd, sizeof(shortcwd)) )
+				lstrcpyn(shortcwd, cwd, sizeof(shortcwd));
+		}
+		SetDlgItemPathCompat(dlg, IDC_OVERWRITE_PATH, shortcwd);
+		SetDlgItemPathCompat(dlg, IDC_OVERWRITE_FILE, lp ? (LPCSTR)lp : "");
+		return TRUE;
+	}
+	else if( msg==WM_COMMAND )
+	{
+		EndDialog(dlg, LOWORD(wp));
+		return TRUE;
+	}
+	return FALSE;
+}
+
 class CInfoDlg //状況表示ダイアログ
 {
 public:
@@ -365,20 +427,30 @@ public:
 								return 1;
 							else
 							{
-								char msg[MAX_PATH*2];
-								char fmt[MAX_PATH*2];
-								if(0==LoadString(Instance,IDS_OVERWRITE_MSG,fmt,sizeof(fmt)))
-									lstrcpy(fmt,"%s");
-								wsprintf(msg,fmt,info->szSourceFileName);
 								EnableWindow(hWnd,FALSE);
-								char cap[MAX_PATH];
-								if(0==LoadString(Instance,IDS_OVERWRITE_CAPTION,cap,sizeof(cap)))
-									lstrcpy(cap,"XacRett");
-								bool ret=MessageBox(hWnd,msg,cap,MB_YESNO)!=IDYES;
+								int r = DialogBoxParam( Instance, MAKEINTRESOURCE(IDD_OVERWRITE),
+									hWnd, (DLGPROC)OverwriteProc, (LPARAM)info->szSourceFileName );
 								EnableWindow(hWnd,TRUE);
 								BringWindowToTop(hWnd);
-								if(ret)
+								if( r==IDCANCEL )
+								{
+									flgEND = TRUE;
+									CTool::m_Endflg = true;
 									return 1;
+								}
+								if( r==IDC_OVERWRITE_NO )
+									return 1;
+								if( r==IDC_OVERWRITE_YESALL )
+								{
+									m_write = 1;
+									return 0;
+								}
+								if( r==IDC_OVERWRITE_NOALL )
+								{
+									m_write = 2;
+									return 1;
+								}
+								return 0;
 							}
 						}
 						return 0;
@@ -1223,7 +1295,14 @@ int MeltArchive(LPCSTR lpArchiveName , LPCSTR lpBaseDir ,std::vector<std::string
 	::GetCurrentDirectory(MAX_PATH, lpCurrentDirectory);
 
 	if(lpBaseDir && lstrlen(lpBaseDir))
-		::SetCurrentDirectory(lpBaseDir);
+	{
+		MakeDirPath(lpBaseDir);
+		if( !::SetCurrentDirectory(lpBaseDir) )
+		{
+			::SetCurrentDirectory(lpCurrentDirectory);
+			return ERROR_CANNOT_WRITE;
+		}
+	}
 
 	p->StrSet(wildcard);//ワイルドカード文字列をセット
 
@@ -1232,6 +1311,7 @@ int MeltArchive(LPCSTR lpArchiveName , LPCSTR lpBaseDir ,std::vector<std::string
 	HANDLE h = FindFirstFile( lpArchiveName,&find );
 	if( h==INVALID_HANDLE_VALUE )
 	{
+		::SetCurrentDirectory(lpCurrentDirectory);
 		g_nError[ NOT_A_FILE ]++;
 		//ファイルが読み込めません
 		return ERROR_CANNOT_READ;

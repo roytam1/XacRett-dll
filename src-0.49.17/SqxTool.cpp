@@ -61,7 +61,11 @@ bool CSqxTool::Extract( const char* fname, const char* ddir )
 	if(!InitArchiver()) return false;
 
 	strcpy(ArcStruct.szArcName, fname);
-	strcpy(ArcStruct.szOutPath, ddir);
+	/* MeltArchive already changed the current directory to ddir.
+	   Prefixing ddir again made relative destinations extract into a
+	   doubled/garbage folder (SQX 0.49.13 fix). */
+	ArcStruct.szOutPath[0] = '\0';
+	(void)ddir;
 
 	pSqx=this; //(^^;;;
 	//ExtractFiles();

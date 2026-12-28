@@ -65,6 +65,16 @@ BOOL CSplitCmdLine::Split(LPCTSTR _lpCmdLine)
 // A token is a switch when it starts with '-', or with '/' followed by
 // one of our option letters. Only those: a bare '/' must stay a path, or
 // absolute paths like /tmp/x would be swallowed as an unknown switch.
+static void ResolvePathArg(LPCSTR in, LPSTR out, DWORD outSize)
+{
+	char tmp[MAX_PATH];
+	DWORD n = GetFullPathNameA(in, MAX_PATH, tmp, NULL);
+	if( n==0 || n>=MAX_PATH )
+		lstrcpyn(out, in, (int)outSize);
+	else
+		lstrcpyn(out, tmp, (int)outSize);
+}
+
 static BOOL IsSwitchToken(LPCSTR s)
 {
 	if( s[0] == '-' )
@@ -123,12 +133,12 @@ void CSplitCmdLine::Analysis(std::vector<LPCSTR>* arg)
 		else if (FileExist((*it)) && !m_lpArcFileName[0])
 		{
 			//書庫ファイル設定
-			lstrcpy(m_lpArcFileName,(*it));
+			ResolvePathArg((*it), m_lpArcFileName, sizeof(m_lpArcFileName));
 		}
 		else if (IsBaseDir((*it)) && !m_lpBaseDirectory[0])
 		{
 			// 基準ディレクトリ設定
-			lstrcpy(m_lpBaseDirectory,(*it));
+			ResolvePathArg((*it), m_lpBaseDirectory, sizeof(m_lpBaseDirectory));
 		}
 		else//wildcard
 		{

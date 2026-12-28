@@ -84,6 +84,24 @@ BEGIN
     PUSHBUTTON      "Cancel",IDCANCEL,63,30,42,15
 END
 
+IDD_OVERWRITE DIALOG DISCARDABLE  0, 0, 187, 111
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "上書き確認"
+FONT 9, "ＭＳ Ｐゴシック"
+BEGIN
+    LTEXT           "解凍先のフォルダには既にファイルが存在します。",-1,32,14,148,11
+    LTEXT           "パス：",-1,18,32,36,10
+    LTEXT           "パス名",IDC_OVERWRITE_PATH,53,32,127,10
+    LTEXT           "ファイル名：",-1,18,42,36,10
+    LTEXT           "ファイル名",IDC_OVERWRITE_FILE,53,42,127,10
+    LTEXT           "上書きしますか？",-1,18,54,162,9
+    PUSHBUTTON      "はい",IDC_OVERWRITE_YES,18,69,38,14
+    DEFPUSHBUTTON   "いいえ",IDC_OVERWRITE_NO,59,69,38,14
+    PUSHBUTTON      "全てはい",IDC_OVERWRITE_YESALL,100,69,38,14
+    PUSHBUTTON      "全ていいえ",IDC_OVERWRITE_NOALL,141,69,38,14
+    PUSHBUTTON      "キャンセル",IDCANCEL,141,90,39,14
+END
+
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -124,12 +142,6 @@ END
 //
 // StringTable
 //
-
-STRINGTABLE DISCARDABLE
-BEGIN
-    IDS_OVERWRITE_MSG        "%s\nは既に存在します。上書きしますか？"
-    IDS_OVERWRITE_CAPTION    "上書き確認"
-END
 
 
 #ifndef _MAC
@@ -189,17 +201,28 @@ LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT
 #pragma code_page(1252)
 #endif //_WIN32
 
-STRINGTABLE DISCARDABLE
+IDD_OVERWRITE DIALOG DISCARDABLE  0, 0, 187, 111
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Overwrite Confirmation"
+FONT 9, "MS Sans Serif"
 BEGIN
-    IDS_OVERWRITE_MSG        "%s\nAlready exists. Overwrite?"
-    IDS_OVERWRITE_CAPTION    "Overwrite"
+    LTEXT           "The destination folder already contains this file.",-1,32,14,148,11
+    LTEXT           "Path:",-1,18,32,36,10
+    LTEXT           "Path",IDC_OVERWRITE_PATH,53,32,127,10
+    LTEXT           "File name:",-1,18,42,36,10
+    LTEXT           "File name",IDC_OVERWRITE_FILE,53,42,127,10
+    LTEXT           "Overwrite?",-1,18,54,162,9
+    PUSHBUTTON      "Yes",IDC_OVERWRITE_YES,18,69,38,14
+    DEFPUSHBUTTON   "No",IDC_OVERWRITE_NO,59,69,38,14
+    PUSHBUTTON      "Yes to All",IDC_OVERWRITE_YESALL,100,69,38,14
+    PUSHBUTTON      "No to All",IDC_OVERWRITE_NOALL,141,69,38,14
+    PUSHBUTTON      "Cancel",IDCANCEL,141,90,39,14
 END
 
 #endif
 
 
 /////////////////////////////////////////////////////////////////////////////
-
 
 
 #ifndef APSTUDIO_INVOKED
