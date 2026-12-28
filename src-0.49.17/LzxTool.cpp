@@ -4,6 +4,20 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+static int lzx_output_skipped;
+
+static WORD LzxDosDate(const SYSTEMTIME* st)
+{
+	if( st->wYear<1980 )
+		return 0;
+	return (WORD)(((st->wYear-1980)<<9)|(st->wMonth<<5)|st->wDay);
+}
+
+static WORD LzxDosTime(const SYSTEMTIME* st)
+{
+	return (WORD)((st->wHour<<11)|(st->wMinute<<5)|(st->wSecond>>1));
+}
+
 bool CLzxTool::Check( const char* fname, unsigned long fsize )
 {
 	bool ret=false;
@@ -568,14 +582,19 @@ void CLzxTool::decrunch()
 FILE *CLzxTool::open_output(char *filename)
 {
 	FILE *file;
+	lzx_output_skipped = 0;
+	if (m_Endflg) lzx_output_skipped = 1;
 	if (m_Endflg) return NULL;//追加 By Bonty
 	//ワイルドカード処理
 	if (!CheckStr(filename))//追加 By Bonty
 	{
+		lzx_output_skipped = 1;
 		return NULL;
 	}
 
-	kiutil::pathMake(filename);
+	char *made = kiutil::pathMake(filename);
+	if( made!=filename )
+		memmove(filename, made, strlen(made)+1);
 	if(!(file = fopen(filename, "wb")))
 	{
 		//perror("FOpen");
@@ -590,6 +609,7 @@ int CLzxTool::extract_normal(FILE *in_file)
 	unsigned char *temp;
 	unsigned int count;
 	int abort = 0;
+	int skipped = 0;
 
 	global_control = 0; /* initial control word */
 	global_shift = -16;
@@ -611,6 +631,12 @@ int CLzxTool::extract_normal(FILE *in_file)
 		fflush(stdout);
 
 		out_file = open_output(node->filename);
+		skipped = lzx_output_skipped;
+		if(!out_file && !skipped)
+		{
+			abort = 1;
+			break;
+		}
 
 		sum = 0; /* reset CRC */
 
@@ -649,13 +675,21 @@ int CLzxTool::extract_normal(FILE *in_file)
 					pack_size -= count;
 
 					temp += count;
-					if(source >= temp) break; /* argh! no more data! */
+					if(source >= temp)
+					{
+						abort = 1;
+						break; /* argh! no more data! */
+					}
 				} /* if(source >= source_end) */
 
 				/* check if we need to read the tables */
 				if(decrunch_length <= 0)
 				{
-					if(read_literal_table()) break; /* argh! can't make huffman tables! */
+					if(read_literal_table())
+					{
+						abort = 1;
+						break; /* argh! can't make huffman tables! */
+					}
 				}
 
 				/* unpack some data */
@@ -692,8 +726,11 @@ int CLzxTool::extract_normal(FILE *in_file)
 				if(fwrite(pos, 1, count, out_file) != count)
 				{
 					//perror("FWrite"); /* argh! write error */
+					abort = 1;
 					fclose(out_file);
 					out_file = 0;
+					DeleteFile(node->filename);
+					break;
 				}
 			}
 			unpack_size -= count;
@@ -703,7 +740,16 @@ int CLzxTool::extract_normal(FILE *in_file)
 		if(out_file)
 		{
 			fclose(out_file);
-			//if(!abort) //printf(" crc %s\n", (node->crc == sum) ? "good" : "bad");
+			out_file = 0;
+			if(abort)
+				DeleteFile(node->filename);
+		}
+		if(abort) break;
+		if(!skipped && node->length>0 && sum!=node->crc)
+		{
+			DeleteFile(node->filename);
+			abort = 1;
+			break;
 		}
 	} /* for */
 
@@ -715,6 +761,10 @@ int CLzxTool::extract_store(FILE *in_file)
 	FILE *out_file;
 	unsigned int count;
 	int abort = 0;
+	int skipped = 0;
+
+	if( filename_list && filename_list->next==NULL && pack_size != filename_list->length )
+		return 1;
 
 	for(node = filename_list; (!abort) && node; node = node->next)
 	{
@@ -722,6 +772,12 @@ int CLzxTool::extract_store(FILE *in_file)
 		fflush(stdout);
 
 		out_file = open_output(node->filename);
+		skipped = lzx_output_skipped;
+		if(!out_file && !skipped)
+		{
+			abort = 1;
+			break;
+		}
 
 		sum = 0; /* reset CRC */
 
@@ -748,11 +804,14 @@ int CLzxTool::extract_store(FILE *in_file)
 
 			if(out_file) /* Write the data to the file */
 			{
-				if(fwrite(read_buffer, 1, count, out_file) != count)
+					if(fwrite(read_buffer, 1, count, out_file) != count)
 				{
 					//perror("FWrite"); /* argh! write error */
+					abort = 1;
 					fclose(out_file);
 					out_file = 0;
+					DeleteFile(node->filename);
+					break;
 				}
 			}
 			unpack_size -= count;
@@ -761,7 +820,16 @@ int CLzxTool::extract_store(FILE *in_file)
 		if(out_file)
 		{
 			fclose(out_file);
-			//if(!abort) //printf(" crc %s\n", (node->crc == sum) ? "good" : "bad");
+			out_file = 0;
+			if(abort)
+				DeleteFile(node->filename);
+		}
+		if(abort) break;
+		if(!skipped && node->length>0 && sum!=node->crc)
+		{
+			DeleteFile(node->filename);
+			abort = 1;
+			break;
 		}
 	} /* for */
 
@@ -770,7 +838,7 @@ int CLzxTool::extract_store(FILE *in_file)
 int CLzxTool::extract_unknown(FILE *in_file)
 {
 	struct filename_node *node;
-	int abort = 0;
+	int abort = 1;
 
 	for(node = filename_list; node; node = node->next)
 	{
@@ -790,6 +858,10 @@ int CLzxTool::extract_archive(FILE *in_file)
  int result = 1; /* assume an error */
  SYSTEMTIME stime;
  FILETIME ftime;
+ WORD dos_date, dos_time;
+ FILETIME lft;
+ unsigned char merged_flag;
+ int extract_here;
  filename_list = 0; /* clear the list */
  filename_next = &filename_list;
 
@@ -832,18 +904,34 @@ int CLzxTool::extract_archive(FILE *in_file)
           unpack_size = (archive_header[5] << 24) + (archive_header[4] << 16) + (archive_header[3] << 8) + archive_header[2]; /* unpack size */
           pack_size = (archive_header[9] << 24) + (archive_header[8] << 16) + (archive_header[7] << 8) + archive_header[6]; /* packed size */
           pack_mode = archive_header[11]; /* pack mode */
+          merged_flag = archive_header[12];
           crc = (archive_header[25] << 24) + (archive_header[24] << 16) + (archive_header[23] << 8) + archive_header[22]; /* data crc */
           
-		  temp = (archive_header[18] << 24) + (archive_header[19] << 16) + (archive_header[20] << 8) + archive_header[21]; /* date */
-          stime.wYear=1970+((temp >> 17) & 63);
-          stime.wMonth=(temp >> 23) & 15;
+		  temp = ((unsigned int)archive_header[18] << 24) | ((unsigned int)archive_header[19] << 16) | ((unsigned int)archive_header[20] << 8) | (unsigned int)archive_header[21]; /* date */
+          {
+           unsigned int yf = (temp >> 17) & 63;
+           if( yf <= 7 )
+            stime.wYear = (WORD)(2034 + yf);
+           else if( yf <= 29 )
+            stime.wYear = (WORD)(1970 + yf);
+           else if( yf <= 57 )
+            stime.wYear = (WORD)(1976 + yf);
+           else
+            stime.wYear = (WORD)(1942 + yf);
+          }
+          stime.wMonth=(WORD)(((temp >> 23) & 15) + 1);
           stime.wDayOfWeek=1;//適当でいいか^^;
           stime.wDay=(temp >> 27) & 31;
           stime.wHour=(temp >> 12) & 31;
           stime.wMinute=(temp >> 6) & 63;
           stime.wSecond=temp & 63;
           stime.wMilliseconds=0;
-          SystemTimeToFileTime(&stime,&ftime);
+          dos_date = LzxDosDate(&stime);
+          dos_time = LzxDosTime(&stime);
+          ftime.dwLowDateTime = 0;
+          ftime.dwHighDateTime = 0;
+          if( DosDateTimeToFileTime(dos_date, dos_time, &lft) )
+           LocalFileTimeToFileTime(&lft, &ftime);
           if(node = (struct filename_node *)malloc(sizeof(struct filename_node))) /* allocate a filename node */
           {
            *filename_next = node; /* add this node to the list */
@@ -854,7 +942,35 @@ int CLzxTool::extract_archive(FILE *in_file)
 		   node->ftime=ftime;
            for(temp = 0; node->filename[temp] = header_filename[temp]; temp++);
 
-           if(pack_size)
+           extract_here = 0;
+           if( merged_flag==0 && filename_list!=node )
+           {
+            abort = 1;
+            break;
+           }
+           if( merged_flag==0 && pack_size==0 )
+           {
+            if( unpack_size!=0 || node->next!=0 )
+            {
+             abort = 1;
+             break;
+            }
+            abort = extract_normal(in_file);
+            if(abort) break;
+            extract_here = 1;
+           }
+           else if( merged_flag!=0 )
+           {
+            if( pack_size!=0 )
+            {
+             abort = extract_normal(in_file);
+             if(abort) break;
+             extract_here = 1;
+            }
+            else
+             abort = 0; /* continuation header */
+           }
+           else
            {
             switch(pack_mode)
             {
@@ -875,11 +991,14 @@ int CLzxTool::extract_archive(FILE *in_file)
              }
             }
             if(abort) break; /* a read error occured */
-
+            extract_here = 1;
+           }
+           if( extract_here )
+           {
             temp_node = filename_list; /* free the list now */
             while(node = temp_node)
             {
-			 kiutil::timeSet(node->filename,&node->ftime);
+             kiutil::timeSet(node->filename,&node->ftime);
              temp_node = node->next;
              free(node);
             }
@@ -892,8 +1011,6 @@ int CLzxTool::extract_archive(FILE *in_file)
              break;
             }
            }
-           else
-            abort = 0; /* continue */
           }
           //else
            //fprintf(stderr, "MAlloc(Filename_node)\n");
@@ -918,7 +1035,10 @@ int CLzxTool::extract_archive(FILE *in_file)
    }
    else
    {
-    result = 0; /* normal termination */
+    if( filename_list==0 )
+     result = 0; /* normal termination */
+    else
+     result = 1; /* truncated merged group */
    }
   }
   //else

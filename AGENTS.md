@@ -5607,3 +5607,72 @@ header flips, payload flips, huge csize, malformed method-11 tables and
 random method-10 streams) finish with no crash/hang/leftover.  Final DLL
 sizes: VC6 1,724,416; VC4 1,949,184; Win64 2,310,144 bytes.  Shift-JIS
 audit clean.
+
+
+## LZX standalone provider fixed against LZXa (2026-12-28)
+
+Checked the standalone Amiga `.lzx` provider against the supplied
+`fixtures/lzx/license.lzx` and the `../LZXa` clean-room LZX 1.21 reference
+(BSD-2-Clause; studied only, never vendored; a temporary oracle was built
+from a copy of its `Source/` in TEMP).  Extraction of `license.lzx` already
+produced the right 18340 bytes, but listing returned 0 members, extracted
+timestamps were wrong, data CRC was never checked and malformed/truncated
+archives could report success with empty/partial files.  All fixed in
+`LzxTool.cpp` / `OpenArchive/OpenLzx.cpp`:
+
+- **Listing (`COpenLzx::FindSub`) had an inverted seek check**:
+  `if(!fseek(...)) return false;` returned false on every successful seek past
+  a non-zero `compressed_size`, so every normal LZX archive listed 0 members
+  (the listing then walked into payload).  Fixed to fail only when `fseek`
+  fails (and reject `compressed_size > 2 GB-1`).  Also validate the 10-byte
+  `LZX` info header in `FindFirst`, check the comment read, return false on
+  header-CRC mismatch, populate `dwCRC`/`wRatio`, map Amiga attributes to the
+  house `szAttribute` (`----W` etc.; the old commented 8-char `wsprintf` would
+  have overflowed `szAttribute[8]`), and report the old fields.
+- **Date/time:** the packed 4-byte date at entry header +18 is a **big-endian**
+  word with a *piecewise* year field (`yf <= 7 -> 2034+yf`, `8..29 ->
+  1970+yf`, `30..57 -> 1976+yf`, `58..63 -> 1942+yf`) and a zero-based month
+  (`+1`); old code used flat `1970+yf` and no month +1 (2026-12-21 displayed
+  as 2020-11).  Extraction also fed local wall-clock fields to
+  `SystemTimeToFileTime` (UTC), shifting by the local timezone; now listing
+  packs DOS date/time directly and extraction converts DOS local ->
+  `LocalFileTimeToFileTime` before `kiutil::timeSet` (DOS 2 s truncation:
+  `23:38:11` -> `23:38:10`).  `license.lzx` now extracts with mtime
+  2026-12-21 23:38:10.
+- **Data CRC-32 and failure handling:** `extract_normal`/`extract_store`
+  computed the per-member CRC-32 but never compared it to the header; a
+  mismatched member is now deleted and the archive fails.  Decoder error
+  paths that used to return success were fixed: `read_literal_table()`
+  failure, exhausted compressed input (`source >= temp`), output write
+  failure, open failure (distinguished from wildcard skip via a
+  `lzx_output_skipped` flag), unknown pack mode, and store mode requiring
+  `compressed_size == original_size`.
+- **Header/container semantics from LZXa:** 10-byte info header (`LZX`), then
+  per entry a 31-byte header + filename + comment; header CRC-32 is chained
+  over the 31 bytes with bytes 26..29 zeroed, then filename and comment;
+  `pack_mode` byte 11 (0 store, 2 LZX), `merged_flag` byte 12, original size
+  LE32@2, packed size LE32@6, data CRC LE32@22, header CRC LE32@26, filename
+  length byte@30.  Standalone zero-size entries (`merged_flag==0`,
+  `pack_size==0`, `usize==0`) are now created as empty files (previously the
+  old code treated every zero-pack entry as a merged continuation and never
+  created a last empty member).  Merged groups (`merged_flag!=0`, leading
+  entries with `compressed_size==0`, tail carrying the stream) are decoded as
+  one LZX stream and split by each `original_size`; an EOF with pending
+  entries fails as truncated.  The old `extract_archive` ignored `merged_flag`
+  and could accept a truncated pending list.
+- **Paths:** `open_output` now uses `kiutil::pathMake`'s returned pointer
+  (normalizing in place with `memmove`) so drive/root prefixes cannot escape
+  the output directory; wildcard-filtered members are still decoded without
+  being written and their CRC is not asserted.
+
+Verified: `fixtures/lzx/license.lzx` lists 1 member (`LICENCE.txt`,
+orig 18340, comp 7000, CRC `BF47A28B`, attr `----W`, mode `LZX`) and extracts
+18340 bytes sha256 `6c4beace9ad98f65...` with timestamp 2026-12-21 23:38:10 on
+VC6, VC4 and Win64.  TEMP LZXa-generated archives: store/quick/normal/max
+(3 members, 20588 bytes total) byte-exact; empty-only, empty-first,
+empty-last and mixed empty/nonempty byte-exact; a 2-entry merged group
+(2500+5120 bytes) byte-exact and a truncated mixed/merged archive refused; a
+commented/subdirectory archive extracts correctly; corrupt header/payload
+and truncation fail with rc 0x8013 and delete the failed member; 116 mutated
+and 60 random/crafted archives finish with no crash or hang.  Final DLL sizes:
+VC6 1,724,416; VC4 1,950,208; Win64 2,311,168 bytes.  Shift-JIS audit clean.

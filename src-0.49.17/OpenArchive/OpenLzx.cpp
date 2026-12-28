@@ -1,10 +1,25 @@
 #include "stdafx.h"
 #include "OpenLzx.h"
 
+static WORD LzxDosDate(const SYSTEMTIME* st)
+{
+	if( st->wYear<1980 )
+		return 0;
+	return (WORD)(((st->wYear-1980)<<9)|(st->wMonth<<5)|st->wDay);
+}
+
+static WORD LzxDosTime(const SYSTEMTIME* st)
+{
+	return (WORD)((st->wHour<<11)|(st->wMinute<<5)|(st->wSecond>>1));
+}
+
+
 bool COpenLzx::FindFirst(INDIVIDUALINFO *lpSubInfo)
 {
 	unsigned char info_header[10];
-	fread(info_header, 1, 10, fp);
+	if( fread(info_header,1,10,fp)!=10 ||
+	    info_header[0]!='L' || info_header[1]!='Z' || info_header[2]!='X' )
+		return false;
 	return FindSub(lpSubInfo);
 }
 bool COpenLzx::FindNext(INDIVIDUALINFO *lpSubInfo)
@@ -27,7 +42,7 @@ bool COpenLzx::FindSub(INDIVIDUALINFO *lpSubInfo)
 		return false;
 
 	sum = 0; /* reset CRC */
-	crc = (archive_header[29] << 24) + (archive_header[28] << 16) + (archive_header[27] << 8) + archive_header[26];
+	crc = ((unsigned int)archive_header[29] << 24) | ((unsigned int)archive_header[28] << 16) | ((unsigned int)archive_header[27] << 8) | (unsigned int)archive_header[26];
 	archive_header[29] = 0; /* Must set the field to 0 before calculating the crc */
 	archive_header[28] = 0;
 	archive_header[27] = 0;
@@ -42,37 +57,52 @@ bool COpenLzx::FindSub(INDIVIDUALINFO *lpSubInfo)
 	crc_calc(header_filename, temp);
 	temp = archive_header[14]; /* comment length */
 	actual = fread(header_comment, 1, temp, fp);
-	/*if(ferror(fp) || actual != temp)
-		return false;*/
+	if(ferror(fp) || actual != temp)
+		return false;
 
 	header_comment[temp] = 0;
 	crc_calc(header_comment, temp);
-	if(sum == crc)
+	if(sum != crc)
+		return false;
 	{
 		attributes = archive_header[0]; /* file protection modes */
-		lpSubInfo->dwOriginalSize = (archive_header[5] << 24) + (archive_header[4] << 16) + (archive_header[3] << 8) + archive_header[2]; /* unpack size */
-		lpSubInfo->dwCompressedSize = (archive_header[9] << 24) + (archive_header[8] << 16) + (archive_header[7] << 8) + archive_header[6]; /* packed size */
-		temp = (archive_header[18] << 24) + (archive_header[19] << 16) + (archive_header[20] << 8) + archive_header[21]; /* date */
-		stime.wYear=1970+((temp >> 17) & 63);
-		stime.wMonth=(temp >> 23) & 15;
+		lpSubInfo->dwOriginalSize = ((unsigned int)archive_header[5] << 24) | ((unsigned int)archive_header[4] << 16) | ((unsigned int)archive_header[3] << 8) | (unsigned int)archive_header[2]; /* unpack size */
+		lpSubInfo->dwCompressedSize = ((unsigned int)archive_header[9] << 24) | ((unsigned int)archive_header[8] << 16) | ((unsigned int)archive_header[7] << 8) | (unsigned int)archive_header[6]; /* packed size */
+		lpSubInfo->dwCRC = ((unsigned int)archive_header[25] << 24) | ((unsigned int)archive_header[24] << 16) | ((unsigned int)archive_header[23] << 8) | (unsigned int)archive_header[22];
+		if( lpSubInfo->dwOriginalSize>0 && lpSubInfo->dwCompressedSize>0 )
+			lpSubInfo->wRatio = (WORD)((double)lpSubInfo->dwCompressedSize * 1000.0 / (double)lpSubInfo->dwOriginalSize);
+		else
+			lpSubInfo->wRatio = 0;
+		temp = ((unsigned int)archive_header[18] << 24) | ((unsigned int)archive_header[19] << 16) | ((unsigned int)archive_header[20] << 8) | (unsigned int)archive_header[21]; /* date */
+		{
+			unsigned int yf = (temp >> 17) & 63;
+			if( yf <= 7 )
+				stime.wYear = (WORD)(2034 + yf);
+			else if( yf <= 29 )
+				stime.wYear = (WORD)(1970 + yf);
+			else if( yf <= 57 )
+				stime.wYear = (WORD)(1976 + yf);
+			else
+				stime.wYear = (WORD)(1942 + yf);
+		}
+		stime.wMonth=(WORD)(((temp >> 23) & 15) + 1);
 		stime.wDayOfWeek=1;//“K“–‚Å‚¢‚¢‚©^^;
 		stime.wDay=(temp >> 27) & 31;
 		stime.wHour=(temp >> 12) & 31;
 		stime.wMinute=(temp >> 6) & 63;
 		stime.wSecond=temp & 63;
 		stime.wMilliseconds=0;
-		FILETIME ftime;
-		SystemTimeToFileTime(&stime,&ftime);
-		FileTimeToDosDateTime(&ftime,&lpSubInfo->wDate,&lpSubInfo->wTime);
-		/*::wsprintf(lpSubInfo->szAttribute,"%c%c%c%c%c%c%c%c",
-			 (attributes & 32) ? 'h' : '-',
-			 (attributes & 64) ? 's' : '-',
-			 (attributes & 128) ? 'p' : '-',
-			 (attributes & 16) ? 'a' : '-',
-			 (attributes & 1) ? 'r' : '-',
-			 (attributes & 2) ? 'w' : '-',
-			 (attributes & 8) ? 'e' : '-',
-			 (attributes & 4) ? 'd' : '-');*/
+		lpSubInfo->wDate = LzxDosDate(&stime);
+		lpSubInfo->wTime = LzxDosTime(&stime);
+		lstrcpy(lpSubInfo->szAttribute,"----W");
+		if( !(attributes & 0x02) )
+			lpSubInfo->szAttribute[4] = 'R';
+		if( attributes & 0x20 )
+			lpSubInfo->szAttribute[2] = 'H';
+		if( attributes & 0x40 )
+			lpSubInfo->szAttribute[3] = 'S';
+		if( attributes & 0x10 )
+			lpSubInfo->szAttribute[0] = 'A';
 		lstrcpy(lpSubInfo->szFileName,(char*)header_filename);
 		lstrcpy(lpSubInfo->szMode,"LZX");
 		/*if(header_comment[0])
@@ -84,7 +114,8 @@ bool COpenLzx::FindSub(INDIVIDUALINFO *lpSubInfo)
 
 		if(lpSubInfo->dwCompressedSize) /* seek past the packed data */
 		{
-			if(!fseek(fp, lpSubInfo->dwCompressedSize, SEEK_CUR))
+			if(lpSubInfo->dwCompressedSize > 0x7FFFFFFFUL ||
+			   fseek(fp, (long)lpSubInfo->dwCompressedSize, SEEK_CUR) != 0)
 				return false;
 		}
 	}

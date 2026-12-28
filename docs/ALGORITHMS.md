@@ -83,7 +83,7 @@ Conventions:
 | aPLib LZ + gamma codes (optimized safe depacker, AP32 header/packed/output CRC validation) | `aPLibTool.cpp:CaPLibTool::aP_depack_safe` (macro-inlined bit/gamma readers, unrolled overlap-safe match copy, R0/last-offset -1 init + overflow guards) | `aPLibTool.cpp:CaPLibTool::Check/Extract`, `OpenArchive/OpenaPLib.cpp` |
 | BriefLZ 1.00/1.30 LZ + gamma codes (auto-detected LE/BE headers, 256-entry gamma2 LUT, safe depacker) | `BlzTool.cpp` (`CBlzTool::parse_header`, `get_uint32`, `blz_crc32`, `blz_max_packed_size`, `blz_depack`, `blz_getbit`, `blz_getgamma`), `OpenArchive/OpenBlz.cpp` | `BlzTool.cpp:CBlzTool::Check/Extract`, `OpenArchive/OpenBlz.cpp` |
 | Splay encoding (SPL) | `SplTool.cpp:CSplTool::spl_exp/splay/input_bit/spl_init` | `SplTool.cpp:CSplTool::Extract`, `OpenArchive/OpenSpl.cpp` |
-| LZX decrunch (standalone Amiga `.lzx`) | `LzxTool.cpp:CLzxTool::decrunch/extract_normal/extract_store/make_decode_table/crc_calc` | `LzxTool.cpp:CLzxTool::Extract`, `OpenArchive/OpenLzx.cpp` |
+| LZX decrunch (standalone Amiga `.lzx`): container/header CRC, data CRC per member, merged groups, empty members, pack modes 0/2, era date mapping | `LzxTool.cpp:CLzxTool::decrunch/extract_normal/extract_store/extract_archive/make_decode_table/crc_calc/read_literal_table/open_output` | `LzxTool.cpp:CLzxTool::Extract`, `OpenArchive/OpenLzx.cpp` (`FindFirst/FindSub` listing) |
 | BGA `.gza`/`.bza`: gzip/bzip2/stored member codec + strict header validation, PE-only SFX header scan, bounded temp-stream decode, path sanitizer | `BgaTool.cpp` (`CBgaTool::Check/Extract/FindHeader/ReadHeader/IsCompressed/GzDec/BzDec/NcDec`, `BgaHeaderValid`, `BgaSanitizeName`), `OpenArchive/OpenBga.cpp` (`COpenBga::FindHeader/ReadHeader/FindSub`, `OpenBgaHeaderValid`, `OpenBgaStoredMode`) | `BgaTool.cpp:CBgaTool::Extract`, `OpenArchive/OpenBga.cpp`; shared zlib `gzread` and libbzip2 `BZ2_bzRead` |
 | CPT (Compact Pro) RLE + LZH + adaptive Huffman | `CptTool.cpp:CCptTool::cpt_uncompact/cpt_rle_lzh/cpt_readHuff/gethuffbyte/cpt_get6bits` | `CptTool.cpp:CCptTool::Extract`, `OpenArchive/OpenCpt.cpp` |
 | Doom `.dz`: chunked Deflate + v3.1 DEM message reconstruction (FitzQuake/Nehahra, expanded messages, literal chunks, legacy v1) | `DzTool.cpp` (`CDzTool::decodeAll`, `init_zlib`, `fp_to_zlbuf`, `read_from_zlib`, `demDecode`, `dem_uncompress`, `dem_uncompress_block`, `demx_*`, `demv1_*`, `dz_global_write`), `OpenDz.cpp` (directory validation) | `DzTool.cpp:CDzTool::Extract`, `OpenArchive/OpenDz.cpp`; per-entry CRC `crc32 ^ 0xffffffff` |
@@ -182,7 +182,7 @@ empty without reopening; a new top-level call prompts again.
 | zlib compression and libbzip2 compression sources | Stripped by `NO_GZCOMPRESS` / `XACRETT_BZ_COMPRESSION`; only the read side is built |
 | `wzaes/ae3_impl.h` | Compiled into `wzaes.c` but not wired to any provider (AE-3 is not a ZIP method) |
 
-Coverage caveats: `CPitTool`, `CLzxTool`, `CDzTool`, `CImpTool` methods 1/3
+Coverage caveats: `CPitTool`, `CDzTool`, `CImpTool` methods 1/3
 and `CFishTool` have no authentic tracked fixture; DZ is verified against
 the TEMP `dzip-selftest`/`dzip-fuzz` reference corpora, and ASK/APK against
 `tools/askpack.c` generated fixtures (no authentic sample; also
