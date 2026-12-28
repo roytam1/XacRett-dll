@@ -5676,3 +5676,19 @@ commented/subdirectory archive extracts correctly; corrupt header/payload
 and truncation fail with rc 0x8013 and delete the failed member; 116 mutated
 and 60 random/crafted archives finish with no crash or hang.  Final DLL sizes:
 VC6 1,724,416; VC4 1,950,208; Win64 2,311,168 bytes.  Shift-JIS audit clean.
+
+
+## ZAC: Zaurus ArChiver wild fixture (2026-12-28)
+
+`fixtures/zac/WNX4110.ZAC` (77711 bytes) is a real ZAC archive found in the
+wild and produced with Zaurus ArChiver on a Sharp Zaurus PDA.  It is the
+version 2 container (`FF 00 26 02`, 36-byte `D1` entries, trailing `ED`) with
+seven stored members, including Zaurus ArChiver itself in SH-3 Zaurus binary
+layout (`WNX4.BIN`, 50992 bytes), `WNX4.APL` and five Japanese `.JPN`
+resource/data files (sizes 80, 2896, 5808, 11040, 6432 and 192 bytes).  The
+existing provider needed no code changes: `dlltest list` reports all seven
+members with their stored v2 16-bit checksums, and extraction writes all seven
+byte-exact on VC6, VC4 and Win64.  For every member the stored checksum equals
+`(sum of the 36-byte D1 entry header + payload) & 0xFFFF`; the extractor copies
+the stored payloads verbatim and does not enforce the checksum.  Fixture and
+`fixtures/zac/README.md` are tracked; ZAC notes in `docs/` updated.
