@@ -108,7 +108,7 @@ Conventions:
 | x86 E8/E9 branch filters | `sevenz/Bra86.c`, `SevenZCore.cpp:SevenZBranchDecode`, `EggAzo.cpp`, `SitxDecode.cpp:sx_x86_filter`, `uharc/UhaDecode.cpp:UhaExeFilter`, `ImpTool.cpp:e8ut_crc_write` | 7z coder graph, `EggDecode.cpp:EggArchive::DecodeAzo`, `SitxDecode.cpp:sx_decode_packed`, `UhaTool.cpp`, `ImpTool.cpp` |
 | Delta filter | `sevenz/Delta.c:Delta_Init/Delta_Decode`, `DgcDecode.cpp:DgcInverseDelta` | `SevenZCore.cpp:SevenZDeltaDecode` <- `SevenZDecode.cpp:runCoder`; `DgcDecode.cpp:DgcDecodeBlock` |
 | RLE90 | `StuffItCodec.cpp:SitRle90Decode` | `StuffIt.cpp:SitDecodeFork`, `Sit13.cpp`, `Sit15.cpp` |
-| ar / ISO-9660 / ZAC / QPAK / REZ / JAK splitter (containers with no codec of their own; ZAC is Zaurus ArChiver stored entries) | `ArTool.cpp:CArTool::Extract`, `IsoTool.cpp:CIsoTool::Extract`, `ZacTool.cpp` (stored `D1` entries / v2 checksum), `QPakTool.cpp`, `JakTool.cpp` (combines `1.jak`, `2.jak`, ...), `RezTool.cpp` (CRC read but not verified) | Same files plus `OpenArchive/Open{Ar,Iso,Zac,QPak,Jak,Rez}.cpp` |
+| ar / ISO-9660 / ZAC / QPAK / REZ / JAK splitter (containers with no codec of their own; ZAC is Zaurus ArChiver stored entries) | `ArTool.cpp:CArTool::Extract`, `IsoTool.cpp:CIsoTool::Extract`, `ZacTool.cpp` (stored `D1` entries / v2 checksum), `QPakTool.cpp`, `JakTool.cpp` (combines `1.jak`, `2.jak`, ...), `RezTool.cpp` (CRC read but not verified) | Same files plus `OpenArchive/Open{Ar,Iso,Zac,QPak,Jak,Rez}.cpp`; `tools/zacpack.c` creates v1/v2 test archives |
 
 ## 4. Ciphers, key derivation, MACs and hashes
 

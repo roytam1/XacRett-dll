@@ -5692,3 +5692,36 @@ byte-exact on VC6, VC4 and Win64.  For every member the stored checksum equals
 `(sum of the 36-byte D1 entry header + payload) & 0xFFFF`; the extractor copies
 the stored payloads verbatim and does not enforce the checksum.  Fixture and
 `fixtures/zac/README.md` are tracked; ZAC notes in `docs/` updated.
+
+
+## ZAC: disassembling WNX4.BIN and `tools/zacpack.c` oracle (2026-12-28)
+
+The Zaurus ArChiver binary inside `fixtures/zac/WNX4110.ZAC` (`WNX4.BIN`,
+50992 bytes) is a little-endian **SH-3** Zaurus executable whose file offsets
+map linearly to virtual addresses `0x20010000 + offset` (confirmed from literal
+pools pointing at the CP932 UI strings around `0xb800`, including
+the ZAC add/extract/delete/info-generation UI messages and
+`WNX4.TMP`; a data template at file `0xc4c8` starts `FF 00 26 02`).  It can
+be disassembled with Python capstone 5 (`CS_ARCH_SH`,
+`CS_MODE_SH3|CS_MODE_LITTLE_ENDIAN`); big-endian decoding is invalid.  The
+0x30-byte executable header is not part of the interpreted code; literal
+references establish the `+0x20010000` mapping.
+
+The ZAC container is fully reconstructed by this binary/fixture combination:
+4-byte header `FF 00 26 02` (v2; v1 uses `01` with no per-member checksum),
+then 36-byte entries (`D1` + 31-byte NUL-padded name + LE32 length), stored
+payload bytes, v2 LE16 checksum = `(sum of 36 header bytes + all data bytes) &
+0xFFFF`, and final `ED` terminator.  Rebuilding `WNX4110.ZAC` from its seven
+extracted members in archive order returns the original 77711 bytes
+byte-for-byte.
+
+Added `tools/zacpack.c` (C89, same standalone style as `tools/askpack.c`):
+`zacpack [-1|-2] [-p] [-o out] input...` creates v1/v2 ZAC archives with
+basename or preserved-path member names (1..31 bytes).  VC6 and VC4 compile it
+clean with `/TC /Za /W3 /O2`.  `zacpack -2 -p -o WNX4110.ZAC ...` reproduces
+the wild archive byte-for-byte; generated v1 and v2 7-member test archives
+(empty file, 1-byte, 1280-byte binary, 1900-byte text, 31-char name, nested
+`subdir\nested.txt`) list and extract byte-exact through the DLL, and missing
+input / 32-byte name fail cleanly without leaving an output.  `fixtures/zac/
+README.md`, `fixtures/README.md`, `docs/SUPPORTED_FORMATS.md` and
+`docs/ALGORITHMS.md` updated.
