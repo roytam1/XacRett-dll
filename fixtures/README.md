@@ -24,7 +24,7 @@ in `AGENTS.md`.  What is here is the input side of those checks.
 | `shar/` | `LICENCE-text.shar` and `LICENCE-uu.shar` | made with GNU shar | the shar provider, including the uudecode payload |
 | `uu/`, `bel/`, `boo/`, `jak/`, `b2a/` | `LICENCE.uue`, `LICENCE.xxe`, `LICENCE.bel`, `LICENCE.BOO`, `LICENCE1.jak`, `LICENCE2.jak`, `LICENCE.B2A` | the period encoders (uuencode, `BTOA.EXE`, `MSBMKB.COM`, Jack32) | those providers, and that their output is the same `LICENCE` file |
 | `ain/` | `LICENCE.ARG` | the AIN archiver | the AIN provider |
-| `lbr/` | `crlzh20.lbr` | the 80un CP/M tools | the CP/M LBR provider, the CrLZH variant |
+| `lbr/` | `crlzh20.lbr`, `ARC-UTL.LBR`, `ARC-UTL.ZIP` | the 80un CP/M tools; workarea root | the CP/M LBR provider, the CrLZH and SQ-squeezed variants |
 | `jcalg1/` | `jcalg1_test.jc1` | the jcalg1 reference compressor | the JCALG1 provider |
 | `uharc/` | `uha02.UHA` (0.2, method 25), `03_mz.uha` (0.3, method 53), `img.uha` (0.3, method 78), `snd.uha` (0.3, method 79), `trig_image.uha` (0.3, method 59), `uha04.UHA` (0.4, method 62), `D3X.UHA` (0.6, method 34, core 4), `06-lic.uha` (0.6) | made with the period archivers (`UHARC02.EXE`, `uharc_u.exe`, `UHARC04.EXE`, `UHARC06.EXE`) | the UHARC provider across all container versions and all ported cores: core 2/3 (0.2), core 4 (0.6) and core 5 (0.3/0.4/0.6) extract byte-exact |
 | `dgd/` | the six spanning files: the plain pair, the pair with the recovery data and the encrypted pair (all of `16Edit_axp32.exe`, 86016 bytes) | made with the original GUI | the DGD provider: every part set gives the same byte-exact file, the encrypted one with `-ppassword`, and the `.dgdr` repairs a damaged part |

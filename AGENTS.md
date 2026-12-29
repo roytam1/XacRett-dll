@@ -646,8 +646,8 @@ call, so keep applying them:
   index 0 + non-zero length fitting the file) + 128-byte-multiple size.
   Members are stored verbatim (CCITT CRC over full sectors + CRC
   high-first must be zero) or SQ-squeezed (`76 FF` + BE16 checksum +
-  NUL name + Huffman tree/bits, raw output, no NCR layer — validated by
-  decoding `SHAR.CQ` to 12115 bytes of C source in Python first).
+  NUL name + Huffman tree/bits; note the old code comment in LbrTool.cpp is
+  stale: SQ output DOES have the RLE90 post-filter, see 2026-12-29 below).
   `cpmshar.lbr`: 3/3 members list and extract byte-exact. Crunched
   (`76 FE`) members are v2.x adaptive LZW (9-12 bit MSB-first codes,
   EOF 256 / RESET 257 / filler 258-259 / dict from 260, RLE90 layer,
@@ -5796,3 +5796,21 @@ environment) -> VC4 DLL; clean Win64 AMD64 build -> Win64 DLL (11/11
 exports, version 0.49.17).  Sizes: VC6 1,728,512; VC4 1,952,256; Win64
 2,314,240.  `runzipmatrix.py` matches baseline; `runnewmatrix.py` shows
 only the documented six stale zstd-sandwich expectations.
+
+## LBR SQ-squeezed members: RLE90 post-filter (2026-12-29)
+
+`.?Q?`-style LBR members (e.g. `ARCADD.CQM`) were shorter than the matching
+`.COM` originals in `ARC-UTL.ZIP` because `UnSqueezeMember` wrote the raw
+Huffman-decoded symbols and explicitly skipped the NCR RLE layer.  SQ
+applies the same RLE90 post-filter as Crunch (`0x90 0x00` = literal
+`0x90`, `0x90 n` = repeat the previous byte `n-1` times; a dangling
+`0x90` at EOF is dropped), confirmed against `mlbr`'s `huff.c`/`outRle`
+and by expanding the old raw outputs.  `UnSqueezeMember` now drives
+output through the existing `CrPutc`/`CrOut` RLE state (tap disabled),
+with bounds checks on tree-node indices and symbols.  Verified:
+`ARC-UTL.LBR`'s 7 members (`ARCADD/ARCCOPY/ARCDEL/ARCDIR/ARCGET/ARCRUN/
+ARCTYPE.CQM`) match the corresponding `.COM` members extracted from
+`ARC-UTL.ZIP` byte-for-byte (sizes 3072/2048/1664/1920/2048/1664/2304,
+including the 0x90 literal cases), and `fixtures/lbr/crlzh20.lbr` stays
+30/30.  Both sample archives are tracked under `fixtures/lbr/` with a
+README.  VC6 full rebuild 0 FAIL.

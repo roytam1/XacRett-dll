@@ -420,9 +420,13 @@ static bool UnCrunchMember(FILE* lbr, long start, long datasize, FILE* out)
 
 // Decode one squeezed (SQ, magic 76 FF) member to `out`.
 // `start` points at the member's first byte. Returns true on clean EOF.
+// SQ output has the same NCR RLE90 post-filter as Crunch (0x90 0x00 =
+// literal 0x90, 0x90 n = repeat previous byte n-1 times); mlbr's
+// unsqueeze() applies outRle() after each Huffman symbol.
 static bool UnSqueezeMember(FILE* lbr, long start, FILE* out)
 {
 	LbrSqNode node[LBR_NUMVALS];
+	CrOut rle;
 	int bpos = 99, curin = 0;
 	int numnodes, i, c;
 
@@ -462,11 +466,14 @@ static bool UnSqueezeMember(FILE* lbr, long start, FILE* out)
 			return false;
 		node[i].child[1] = (short)(lo|(hi<<8));
 	}
-	// bit stream, LSB first, raw bytes out (no NCR layer in SQ)
+	// bit stream, LSB first, then RLE90 post-filter (same layer as Crunch)
+	rle.fp = out; rle.prev = 0; rle.esc = 0; rle.sum = 0; rle.tap = 0;
 	for(;;)
 	{
 		for(i=0;i>=0;)
 		{
+			if( i>=numnodes )
+				return false;
 			if( ++bpos>7 )
 			{
 				curin = fgetc(lbr);
@@ -481,7 +488,9 @@ static bool UnSqueezeMember(FILE* lbr, long start, FILE* out)
 		i = -(i+1);
 		if(i==LBR_SPEOF)
 			break;
-		fputc(i,out);
+		if(i<0 || i>255)
+			return false;
+		CrPutc(&rle, i);
 	}
 	return true;
 }
