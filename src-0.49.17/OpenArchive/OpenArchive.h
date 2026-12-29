@@ -62,7 +62,7 @@ public:
 	virtual bool OpenArchive(LPCSTR szFileName);
 	virtual bool FindFirst(INDIVIDUALINFO *lpSubInfo) = 0;
 	virtual bool FindNext(INDIVIDUALINFO *lpSubInfo) = 0;
-    bool CloseArchive();
+    virtual bool CloseArchive();
 // コンストラクタ＆デストラクタ ////
 
 protected:

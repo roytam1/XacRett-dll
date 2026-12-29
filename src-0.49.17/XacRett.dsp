@@ -693,6 +693,10 @@ SOURCE=.\ZipTool.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\ZipVolume.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\ZooTool.cpp
 # End Source File
 # Begin Source File
@@ -1182,6 +1186,10 @@ SOURCE=.\ZipCrypto.h
 # Begin Source File
 
 SOURCE=.\ZipTool.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\ZipVolume.h
 # End Source File
 # Begin Source File
 

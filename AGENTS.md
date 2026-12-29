@@ -5825,3 +5825,52 @@ the `.CQM` directory names; the RLE90-decoded bytes still match the ZIP
 `.COM` members.  Stored/CrLZH/Crunch naming is unchanged (the CrLZH
 header can append comment/date text to the field).  VC6/VC4/Win64
 rebuilt and verified.
+
+## Split ZIP and 7-Zip split archives (2026-12-29)
+
+`ZipVolume` (`src-0.49.17/ZipVolume.{h,cpp}`, added to `XacRett.dsp`,
+`Makefile.vc4` and `Makefile.win64`) is a sequential reader that presents
+volume files as one logical archive stream (`Open`, `OpenPlain`,
+`OpenRawParts`, `Read`, `Seek`, `GetChar`, `ReadEndRecord`, `Translate`).
+It handles both split layouts:
+
+- **PKZIP multi-volume** (`.z01`, `.z02`, ..., `.zip`): the last `.zip`
+  is opened, its EOCD's `number of this disk` gives the number of lower
+  volumes, and `.z01`... are opened in order before it.  EOCD and central
+  directory offsets are disk-relative, so `Translate(disk, offset)` adds
+  the volume start; central header `disk_s`/local-offset pairs and data
+  descriptor resolution go through it.  `CZipTool::IsType` also accepts
+  `.zNN`, and `ZipVolume::Open` resolves `.z01`/`.z02`/... to the sibling
+  final `.zip`, so any volume can be opened.  Fixture:
+  `fixtures/zip/split.z01` + `split.zip` (Bandizip) lists/extracts
+  `LICENCE.txt` (18340 bytes, CRC `BF47A28B`) from either name.
+- **7-Zip split container** (`.001`, `.002`, ...): raw consecutive chunks
+  of a normal single archive.  `ZipVolume::Open` sees the `.001` extension
+  and concatenates `.001`, `.002`, ... until a part is missing; the inner
+  ZIP has normal disk=0/global offsets, so `Translate(0, offset)` is the
+  identity.  `XacRett.cpp:EffectiveArchiveExt` routes `.zip.001` as `zip`
+  and `.7z.001` as `7z`; `ZipVolume::OpenPlain` is the same reader for the
+  7z provider (`SevenZDecode` now reads through `m_vol` instead of a
+  single `FILE*`).  Fixture: `fixtures/zip/LICENCE.zip.001`/`.002` and
+  `fixtures/7z/LICENCE.7z.001`/`.002`, both 18340-byte `LICENCE.txt`.
+
+`CZipTool::Check` requires a raw `.001` split to contain an EOCD (tail or
+front buffer), so a missing `.002`/truncated part is refused at routing
+instead of being listed/extracted partially.  PKZIP split with a missing
+`.z01` already fails at `ZipVolume::Open` (disk count > lower files).
+Malformed/truncated fixtures fail loudly with no output and no hang; a
+synthetic 3-volume PKZIP split with central-directory entries on different
+disks, a CD spanning a volume boundary, and a data-descriptor split archive
+all verify byte-exact, as does a 3-part split of `aida64.7z` (74 members).
+
+`COpenArchive::CloseArchive` is now `virtual`; `COpenZip` overrides it to
+close its volume handles (it still returns the base class's false-on-success
+value so `XacRettCloseArchive` sees the old convention).  `OpenZip.h` now
+packs `ZipCDHeader`/`ZipEndCDHeader` with `#pragma pack(1)`: the old
+default packing made `sizeof(ZipCDHeader)` 48 with the local-offset field
+read two bytes late, which was harmless for attributes but broke
+data-descriptor matching; packed they are the exact 46/22 on-disk bytes
+and `get_cdhead` advances by `sizeof + fnl + exl + fcl` (no `-2`).
+`platform.ja` (rearranged central directory) still lists 1481 members and
+extracts byte-exact; `runzipmatrix.py` is unchanged and `runnewmatrix.py`
+shows only the documented six stale zstd-sandwich failures.

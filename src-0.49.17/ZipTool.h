@@ -2,6 +2,7 @@
 #define AFX_ZIPTOOL_H__4C5F3720_4483_11D4_8D96_88668194683D__INCLUDED_
 
 #include "Tool.h"
+#include "ZipVolume.h"
 extern "C" {
 #include "wzaes/wzaes.h"
 #include "ZipCrypto.h"
@@ -138,7 +139,17 @@ public: //-- CTool 共通インターフェイス -----------
 		{}
 
 	bool IsType( const char* ext )
-		{ return 0==stricmp(ext,"zip"); }
+		{
+		if( 0==stricmp(ext,"zip") ) return true;
+		if( (ext[0]=='z'||ext[0]=='Z') && ext[1]>='0' && ext[1]<='9' )
+			{
+			int i;
+			for( i=1; ext[i]!='\0'; i++ )
+				if( ext[i]<'0' || ext[i]>'9' ) return false;
+			return true;
+			}
+		return false;
+		}
 	bool Check( const char* fname, unsigned long fsize );
 	bool Extract( const char* fname, const char* ddir );
 
@@ -152,7 +163,8 @@ private: //-- Zip内部処理用 -----------------------
 
 // ファイルIO
 
-	FILE *zip,*out;
+	FILE *out;
+	ZipVolume zipvol;
 
 	void write_init()
 		{ wrtcrc = 0; }
@@ -167,7 +179,7 @@ private: //-- Zip内部処理用 -----------------------
 	bool aes_init( const char* pwd, ZipLocalHeader* hdr, DWORD* innerCsz );
 	int zipread( BYTE* dat, int len )
 		{
-			len = fread( dat, 1, len, zip );
+			len = (int)zipvol.Read( dat, (size_t)len );
 			if( needdec )
 				zc.DecodeBuffer( dat, len );
 			if( needaes )

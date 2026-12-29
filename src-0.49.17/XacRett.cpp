@@ -212,6 +212,40 @@ static unsigned char* g_pWorkSpace = NULL;
 static HINSTANCE Instance = 0;//DLLハンドル
 static bool bRunning = false;//動作中のフラグ
 
+/* 7-Zip split files are named <archive>.001, <archive>.002, ...; route
+   them by the wrapped archive name's extension (<base>.zip.001 -> zip,
+   <base>.7z.001 -> 7z).  Other names keep their real extension. */
+static const char* EffectiveArchiveExt(const char* path, char* buf, int bufsz)
+{
+	const char* ext = kiutil::pathExt(path);
+	int len, i, d, n;
+	if (stricmp(ext, "001") != 0)
+		return ext;
+	len = lstrlen(path);
+	if (len < 5)
+		return ext;
+	n = len - 4;
+	d = -1;
+	for (i = n - 1; i >= 0; i--)
+	{
+		if (path[i] == '\\' || path[i] == '/')
+			break;
+		if (path[i] == '.')
+		{
+			d = i;
+			break;
+		}
+	}
+	if (d < 0 || d + 1 >= n)
+		return ext;
+	len = n - (d + 1);
+	if (len <= 0 || len >= bufsz)
+		return ext;
+	memcpy(buf, path + d + 1, len);
+	buf[len] = '\0';
+	return buf;
+}
+
 int ArcNameToNum(LPCSTR arckind );
 int MeltArchive(LPCSTR lpArchiveName , LPCSTR lpBaseDir ,std::vector<std::string>* wildcard,CSplitCmdLine* scd);
 
@@ -950,7 +984,8 @@ extern "C" int __stdcall  XacRettGetArchiveType(LPCSTR lpFileName)
 	if( fsize>0 )
 	{
 		// まず拡張子で絞って書庫タイプを決定
-		const char* ext=kiutil::pathExt( lpFileName );
+		char splitExt[32];
+		const char* ext=EffectiveArchiveExt( lpFileName, splitExt, sizeof(splitExt) );
 
 		CTool *e=NULL;
 		if( stricmp(ext,"exe") )
@@ -1101,7 +1136,8 @@ extern "C" HARC __stdcall  XacRettOpenArchive(const HWND _hwnd, LPCSTR _szFileNa
 	if( fsize>0 )
 	{
 		// まず拡張子で絞って書庫タイプを決定
-		const char* ext=kiutil::pathExt( _szFileName );
+		char splitExt[32];
+		const char* ext=EffectiveArchiveExt( _szFileName, splitExt, sizeof(splitExt) );
 		CTool *e=NULL;
 		if( stricmp(ext,"exe") )
 		{
@@ -1257,7 +1293,8 @@ int MeltArchive(LPCSTR lpArchiveName , LPCSTR lpBaseDir ,std::vector<std::string
 	if( fsize>0 )
 	{
 		// まず拡張子で絞って書庫タイプを決定
-		const char* ext=kiutil::pathExt( lpArchiveName );
+		char splitExt[32];
+		const char* ext=EffectiveArchiveExt( lpArchiveName, splitExt, sizeof(splitExt) );
 
 		CTool *e=NULL;
 		if( stricmp(ext,"exe") )

@@ -223,7 +223,7 @@ bool CSevenZ::readDigests( SzRdr* r, DWORD n, DWORD* out, bool* known )
 // =========================================================================
 
 CSevenZ::CSevenZ()
-	: m_fp(NULL), m_fileSize(0), m_packPos(0), m_numPack(0),
+	: m_fileSize(0), m_packPos(0), m_numPack(0),
 	  m_packSizes(NULL), m_packCRC(NULL), m_packCRCKnown(NULL),
 	  m_folders(NULL), m_numFolders(0),
 	  m_cacheFolder(0xFFFFFFFFUL), m_cache(NULL), m_cacheLen(0),
@@ -255,7 +255,7 @@ void CSevenZ::releaseStreams()
 
 void CSevenZ::Close()
 {
-	if( m_fp ) { fclose( m_fp ); m_fp = NULL; }
+	m_vol.Close();
 	releaseStreams();
 	if( m_cache ) { delete [] m_cache; m_cache = NULL; }
 	m_cacheLen = 0;
@@ -299,20 +299,17 @@ bool CSevenZ::Open( const char* fname, const char* password )
 	m_err[0] = 0;
 	g_szFailSet = false;
 
-	m_fp = fopen( fname, "rb" );
-	if( !m_fp ) { setErr("cannot open"); return false; }
+	if( !m_vol.OpenPlain(fname) ) { setErr("cannot open"); return false; }
 	if( password && *password )
 		{
 		m_password = new char[strlen(password) + 1];
 		strcpy( m_password, password );
 		}
 
-	fseek( m_fp, 0, SEEK_END );
-	m_fileSize = (DWORD)ftell( m_fp );
+	m_fileSize = (DWORD)m_vol.Size();
 	if( m_fileSize < 32 ) { setErr("too small"); Close(); return false; }
 
-	fseek( m_fp, 0, SEEK_SET );
-	if( 32 != fread(sig, 1, 32, m_fp) ) { setErr("short read"); Close(); return false; }
+	if( !m_vol.Seek(0, SEEK_SET) || 32 != (int)m_vol.Read(sig, 32) ) { setErr("short read"); Close(); return false; }
 	if( memcmp(sig, SZ_SIG, 6) != 0 ) { setErr("bad signature"); Close(); return false; }
 	if( sig[6] != 0 ) { setErr("bad version"); Close(); return false; }
 	if( szCrc32(sig + 12, 20) != (DWORD)(sig[8]|(sig[9]<<8)|(sig[10]<<16)|((DWORD)sig[11]<<24)) )
@@ -335,8 +332,8 @@ bool CSevenZ::Open( const char* fname, const char* password )
 		{ setErr("bad next header"); Close(); return false; }
 
 	hdr = new BYTE[(DWORD)size];
-	fseek( m_fp, (long)(32 + off), SEEK_SET );
-	if( (DWORD)size != fread(hdr, 1, (DWORD)size, m_fp) )
+	if( !m_vol.Seek((long)(32 + off), SEEK_SET) ||
+	    (DWORD)size != (DWORD)m_vol.Read(hdr, (DWORD)size) )
 		{ delete [] hdr; setErr("header short"); Close(); return false; }
 	if( szCrc32(hdr, (DWORD)size) != ncrc )
 		{ delete [] hdr; setErr("header crc"); Close(); return false; }
@@ -1181,8 +1178,8 @@ bool CSevenZ::readPackStream( DWORD ordinal, BYTE** buf, DWORD* len )
 	*buf = new BYTE[*len ? *len : 1];
 	if( *len )
 		{
-		fseek( m_fp, (long)(m_packPos + off), SEEK_SET );
-	if( *len != fread(*buf, 1, *len, m_fp) )
+		if( !m_vol.Seek((long)(m_packPos + off), SEEK_SET) ||
+		    *len != (DWORD)m_vol.Read(*buf, (DWORD)*len) )
 			{ delete [] *buf; *buf = NULL; setErr("pack short"); return false; }
 		}
 	return true;

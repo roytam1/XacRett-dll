@@ -21,8 +21,29 @@ extern "C" {
 bool CZipTool::Check( const char* fname, unsigned long fsize )
 {
 	const unsigned char* hdr = CTool::common_buf;
-	unsigned long siz = (fsize>XACR_BUFSIZE ? XACR_BUFSIZE : fsize);
+	if( !zipvol.Open(fname) )
+		return false;
+	unsigned long total = (unsigned long)zipvol.Size();
+	unsigned long siz = (total>XACR_BUFSIZE ? XACR_BUFSIZE : total);
 	//--------------------------------------------------------------------//
+	if( hdr==NULL || siz==0 || zipvol.Read((void*)hdr,(size_t)siz)!=siz )
+		{ zipvol.Close(); return false; }
+	if( zipvol.IsRawSplit() )
+	{
+		ZipEndRecord erec;
+		bool eok = zipvol.ReadEndRecord(&erec);
+		if( !eok )
+		{
+			long p;
+			for( p=0; p+22<=(long)siz; p++ )
+			{
+				if( hdr[p]=='P' && hdr[p+1]=='K' && hdr[p+2]==0x05 && hdr[p+3]==0x06 &&
+				    ZipVolume::ParseEocdBuffer(hdr+p,(long)siz-p,&erec) )
+					{ eok=true; break; }
+			}
+		}
+		if( !eok ) { zipvol.Close(); return false; }
+	}
 
 	int i;
 	for( i=0; i<(signed)siz-30; i++ )
@@ -36,55 +57,46 @@ bool CZipTool::Check( const char* fname, unsigned long fsize )
 		break;
 	}
 	if( (unsigned)i+30>=siz )
-		return false;
+		{ zipvol.Close(); return false; }
 
 	// 念のため読み込んでみて確かめる
-	if( !(zip=fopen( fname, "rb" )) )
-		return false;
-	fseek( zip, i+4, SEEK_SET );
+	if( !zipvol.Seek((long)(i+4),SEEK_SET) )
+		{ zipvol.Close(); return false; }
 	ZipLocalHeader zhdr;
 	bool ans = read_header( &zhdr );
-	fclose( zip );
+	zipvol.Close();
 
 	return ans;
 }
 
 /* Central-directory size lookup for data-descriptor members, whose local
    sizes are zero. Matches by local-header offset. Returns false when
-   unresolvable (spans, ZIP64 central, garbage) so callers refuse cleanly. */
-static bool ZipCentralSizes(FILE *zip, DWORD localpos, DWORD *csz, DWORD *usz, DWORD *crc)
+   unresolvable (spans, ZIP64 central, garbage) so callers refuse cleanly.
+   In a split archive both the central-directory start and each entry's
+   local-header offset are disk-relative and have to be translated. */
+static bool ZipCentralSizes(ZipVolume &vol, DWORD localpos, DWORD *csz, DWORD *usz, DWORD *crc)
 {
-	long save = ftell(zip);
-	long fsize, tailsz, i, pos;
-	unsigned char *tail;
-	fseek(zip, 0, SEEK_END);
-	fsize = ftell(zip);
-	if (fsize < 22) return false;
-	tailsz = fsize > 66000 ? 66000 : fsize;
-	tail = new unsigned char[tailsz];
-	fseek(zip, fsize - tailsz, SEEK_SET);
-	if ((long)fread(tail, 1, tailsz, zip) != tailsz) { delete [] tail; return false; }
-	long eo = -1;
-	for (i = tailsz - 22; i >= 0; i--) {
-		if (tail[i]=='P' && tail[i+1]=='K' && tail[i+2]==0x05 && tail[i+3]==0x06) { eo = i; break; }
-	}
-	if (eo < 0) { delete [] tail; return false; }
-	DWORD cdoff = (DWORD)(tail[eo+16]|(tail[eo+17]<<8)|(tail[eo+18]<<16)|(tail[eo+19]<<24));
-	WORD thisdisk = (WORD)(tail[eo+4]|(tail[eo+5]<<8));
-	WORD cddisk = (WORD)(tail[eo+6]|(tail[eo+7]<<8));
-	if (cdoff == 0xFFFFFFFF || thisdisk != 0 || cddisk != 0) { delete [] tail; return false; }
-	pos = (long)cdoff;
+	long save = vol.Tell();
+	long fsize, pos;
+	ZipEndRecord e;
+	if (!vol.ReadEndRecord(&e)) return false;
+	fsize = vol.Size();
+	if (fsize < 22 || e.cdOffset == 0xFFFFFFFFUL || (int)e.thisDisk >= vol.VolumeCount()) return false;
+	pos = vol.Translate((int)e.cdDisk, e.cdOffset);
+	if (pos < 0) return false;
 	bool found = false;
 	while (pos >= 0 && (unsigned long)pos < (unsigned long)fsize) {
 		unsigned char fixed[46];
-		fseek(zip, pos, SEEK_SET);
-		if (46 != fread(fixed, 1, 46, zip)) break;
+		if (!vol.Seek(pos, SEEK_SET)) break;
+		if (46 != (long)vol.Read(fixed, 46)) break;
 		if (!(fixed[0]=='P' && fixed[1]=='K' && fixed[2]==0x01 && fixed[3]==0x02)) break;
 		DWORD fnl = (DWORD)(fixed[28]|(fixed[29]<<8));
 		DWORD exl = (DWORD)(fixed[30]|(fixed[31]<<8));
 		DWORD fcl = (DWORD)(fixed[32]|(fixed[33]<<8));
+		WORD disk_s = (WORD)(fixed[34]|(fixed[35]<<8));
 		DWORD loff = (DWORD)(fixed[42]|(fixed[43]<<8)|(fixed[44]<<16)|(fixed[45]<<24));
-		if (loff == localpos) {
+		long gloff = vol.Translate((int)disk_s, loff);
+		if (gloff >= 0 && (unsigned long)gloff == localpos) {
 			*csz = (DWORD)(fixed[20]|(fixed[21]<<8)|(fixed[22]<<16)|(fixed[23]<<24));
 			*usz = (DWORD)(fixed[24]|(fixed[25]<<8)|(fixed[26]<<16)|(fixed[27]<<24));
 			*crc = (DWORD)(fixed[16]|(fixed[17]<<8)|(fixed[18]<<16)|(fixed[19]<<24));
@@ -93,8 +105,7 @@ static bool ZipCentralSizes(FILE *zip, DWORD localpos, DWORD *csz, DWORD *usz, D
 		}
 		pos += 46 + (long)fnl + (long)exl + (long)fcl;
 	}
-	delete [] tail;
-	fseek(zip, save, SEEK_SET);
+	vol.Seek(save, SEEK_SET);
 	return found;
 }
 
@@ -103,26 +114,26 @@ bool CZipTool::Extract( const char* fname,const char* ddir )
 	char password[128] = {'\0'};
 	ZipLocalHeader hdr;
 
-	if( !(zip=fopen(fname,"rb")) )
+	if( !zipvol.Open(fname) )
 		return false;
 
 	while( doHeader( &hdr,CTool::common_buf ) )
 	{
 		if ((hdr.flg & 8) && hdr.csz == 0 && hdr.usz == 0) {
 			/* Data descriptor: resolve real sizes from central dir by offset. */
-			unsigned long hdrpos = (unsigned long)ftell(zip) - (30 + hdr.fnl + hdr.exl);
+			unsigned long hdrpos = (unsigned long)zipvol.Tell() - (30 + hdr.fnl + hdr.exl);
 			DWORD csz, usz, crc;
-			if (!ZipCentralSizes(zip, hdrpos, &csz, &usz, &crc) ||
-			    csz > 0x7FFFFFFF || usz > 0x7FFFFFFF) { fclose(zip); return false; }
+			if (!ZipCentralSizes(zipvol, hdrpos, &csz, &usz, &crc) ||
+			    csz > 0x7FFFFFFF || usz > 0x7FFFFFFF) { zipvol.Close(); return false; }
 			hdr.csz = csz; hdr.usz = usz; hdr.crc = crc;
 		}
-		unsigned long posnext = ftell( zip ) + hdr.csz;
+		unsigned long posnext = (unsigned long)zipvol.Tell() + hdr.csz;
 
-		if (m_Endflg) return true;//追加 By Bonty
+		if (m_Endflg) { zipvol.Close(); return true; }//追加 By Bonty
 		//ワイルドカード処理
 		if (!CheckStr(hdr.fnm))//追加 By Bonty
 		{
-			fseek( zip, posnext, SEEK_SET );
+			zipvol.Seek((long)posnext, SEEK_SET);
 			continue;
 		}
 
@@ -158,7 +169,7 @@ bool CZipTool::Extract( const char* fname,const char* ddir )
 				// refuse unsupported inner methods cleanly: skip, keep going
 				if( hdr.aesMethod==Tokenized || hdr.aesMethod==Aes || hdr.aesMethod==Bwt ||
 				    (hdr.aesMethod>BZip2 && hdr.aesMethod!=Lzma && hdr.aesMethod!=Ppmd && hdr.aesMethod!=Xz && hdr.aesMethod!=Zstd && hdr.aesMethod!=Brotli) )
-					{ fclose( out ); DeleteFile( name ); needaes = false; fseek( zip, posnext, SEEK_SET ); continue; }
+					{ fclose( out ); DeleteFile( name ); needaes = false; zipvol.Seek((long)posnext, SEEK_SET); continue; }
 			}
 			else 			if( hdr.flg&1 ) // 暗号化されてるのでパスワードをセット
 			{
@@ -214,12 +225,12 @@ bool CZipTool::Extract( const char* fname,const char* ddir )
 			if( isAes ) // verify the WinZip auth tag, then drop the CTR state
 			{
 				BYTE tag[10], expect[10];
-				bool aok = (10==fread(tag,1,10,zip));
+				bool aok = (10==(int)zipvol.Read(tag,10));
 				iz_aes_auth( &aesctx, expect );
 				iz_aes_wipe( &aesctx, sizeof(aesctx) );
 				needaes = false;
 				if( !aok || 0!=memcmp(tag,expect,10) )
-					{ DeleteFile( name ); fclose( zip ); return false; }
+					{ DeleteFile( name ); zipvol.Close(); return false; }
 			}
 
 			kiutil::timeSet( name, (WORD)hdr.dat,(WORD)hdr.tim );
@@ -232,8 +243,8 @@ bool CZipTool::Extract( const char* fname,const char* ddir )
 			   target is loud.  Directory entries and empty -j names are
 			   skipped as before. */
 			if (lstrlen(name) == 0) {
-				if (hdr.csz == 0) { fseek(zip, posnext, SEEK_SET); continue; }
-				fclose(zip); return false;
+				if (hdr.csz == 0) { zipvol.Seek((long)posnext, SEEK_SET); continue; }
+				zipvol.Close(); return false;
 			}
 			size_t nl = lstrlen(name);
 			bool isdir = (nl > 0 && (name[nl-1] == '/' || name[nl-1] == '\\'));
@@ -241,18 +252,18 @@ bool CZipTool::Extract( const char* fname,const char* ddir )
 			if (at != 0xFFFFFFFF)
 				isdir = (at & FILE_ATTRIBUTE_DIRECTORY) != 0;
 			if (at != 0xFFFFFFFF || isdir)
-				{ fseek(zip, posnext, SEEK_SET); continue; }
-			fclose(zip); return false;
+				{ zipvol.Seek((long)posnext, SEEK_SET); continue; }
+			zipvol.Close(); return false;
 		}
 		if(kiutil::getfilesize(name)<hdr.usz)
 		{
-			fclose(zip);
+			zipvol.Close();
 			return false;
 		}
-		fseek( zip, posnext, SEEK_SET );
+		zipvol.Seek((long)posnext, SEEK_SET);
 	}
 
-	fclose( zip );
+	zipvol.Close();
 	return true;
 }
 
@@ -296,12 +307,12 @@ bool CZipTool::read_init( const char* pwd, ZipLocalHeader* hdr )
 	zc.Init( pwd );
 
 	// 今の位置を記憶
-	int x = ftell( zip );
+	long x = zipvol.Tell();
 
 	// passwordチェック部読み込み
 	BYTE eh[RAND_HEAD_LEN];
 	bool ans = false;
-	if( RAND_HEAD_LEN == fread( eh, 1, RAND_HEAD_LEN, zip ) )
+	if( RAND_HEAD_LEN == (int)zipvol.Read( eh, RAND_HEAD_LEN ) )
 	{
 		zc.DecodeBuffer( eh, RAND_HEAD_LEN );
 
@@ -320,7 +331,7 @@ bool CZipTool::read_init( const char* pwd, ZipLocalHeader* hdr )
 	if( ans ) // チェック部を読んだ分、圧縮サイズを変更
 		hdr->csz = hdr->csz>RAND_HEAD_LEN ? hdr->csz-RAND_HEAD_LEN : 0;
 	else	  // チェック部の分、戻る
-		fseek( zip, x, SEEK_SET );
+		zipvol.Seek( x, SEEK_SET );
 	return ans;
 }
 
@@ -331,7 +342,7 @@ bool CZipTool::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 	bool del = (buf==NULL);
 	if( buf==NULL ) buf = new unsigned char[65536];
 
-	if( 26 != fread(buf,1,26,zip) )
+	if( 26 != (int)zipvol.Read(buf,26) )
 		{ if(del)delete [] buf; return false; }
 
 	hdr->ver = ((buf[ 0])|(buf[ 1]<<8));
@@ -347,7 +358,7 @@ bool CZipTool::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 	hdr->aesStrength = 0;
 	hdr->aesMethod = 0;
 
-	if( hdr->fnl!=fread(buf,1,hdr->fnl,zip) )
+	if( hdr->fnl!=(int)zipvol.Read(buf,hdr->fnl) )
 		{ if(del)delete [] buf; return false; }
 
 	int l = (hdr->fnl>MAX_PATH-1)?(MAX_PATH-1):(hdr->fnl);
@@ -360,7 +371,7 @@ bool CZipTool::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 		{ if(del)delete [] buf; return false; }
 	if( pp-hdr->fnm != l )
 		{ if(del)delete [] buf; return false; }
-	if( hdr->exl != fread(buf,1,hdr->exl,zip) )
+	if( hdr->exl != (int)zipvol.Read(buf,hdr->exl) )
 		{ if(del)delete [] buf; return false; }
 
 	/* ZIP64: resolve 0xFFFFFFFF sizes from extra field 0x0001.
@@ -430,7 +441,7 @@ bool CZipTool::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 bool CZipTool::doHeader( ZipLocalHeader* hdr,unsigned char* buf )
 {
 	int c, stage=0;
-	while( EOF != (c=fgetc(zip)) )
+	while( EOF != (c=zipvol.GetChar()) )
 	{
 			 if( c=='P'              ) stage++;
 		else if( c=='K' &&  stage==1 ) stage++;
@@ -438,10 +449,10 @@ bool CZipTool::doHeader( ZipLocalHeader* hdr,unsigned char* buf )
 		else if( c==0x04 && stage==3 )
 		{
 			stage++;
-			int x=ftell(zip);
+			long x=zipvol.Tell();
 			if( read_header( hdr,buf ) )
 				return true;
-			fseek( zip,x,SEEK_SET );
+			zipvol.Seek( x, SEEK_SET );
 		}
 		else stage=0;
 	}
@@ -1222,7 +1233,7 @@ bool CZipTool::aes_init( const char* pwd, ZipLocalHeader* hdr, DWORD* innerCsz )
 	BYTE salt[16];
 	BYTE verify[2], expect[2];
 	DWORD saltLen;
-	long x = ftell( zip );
+	long x = zipvol.Tell();
 	bool ok = false;
 	needaes = false;
 	needdec = false;
@@ -1233,14 +1244,14 @@ bool CZipTool::aes_init( const char* pwd, ZipLocalHeader* hdr, DWORD* innerCsz )
 		else if( hdr->aesStrength==256 ) saltLen = 16;
 		else saltLen = 0;
 		if( saltLen!=0 && hdr->csz >= saltLen+2+10 &&
-		    saltLen==fread(salt,1,saltLen,zip) &&
-		    2==fread(verify,1,2,zip) &&
+		    saltLen==(int)zipvol.Read(salt,saltLen) &&
+		    2==(int)zipvol.Read(verify,2) &&
 		    iz_aes_init(&aesctx,pwd,salt,hdr->aesStrength,expect) &&
 		    verify[0]==expect[0] && verify[1]==expect[1] )
 			{ needaes = true; *innerCsz = hdr->csz - saltLen - 2 - 10; ok = true; }
 		}
 	if( !ok )
-		fseek( zip, x, SEEK_SET );
+		zipvol.Seek( x, SEEK_SET );
 	return ok;
 }
 

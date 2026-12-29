@@ -1,9 +1,38 @@
 #include "stdafx.h"
 #include "OpenZip.h"
 
+bool COpenZip::OpenArchive(LPCSTR szFileName)
+{
+	if (zipvol.IsOpen())
+		return false;
+	if (!szFileName || !zipvol.Open(szFileName))
+		return false;
+	lstrcpy(szArcFileName, szFileName);
+	if (COpenArchive::common_buf)
+	{
+		long total = zipvol.Size();
+		long n = (total > (long)XACR_BUFSIZE) ? (long)XACR_BUFSIZE : total;
+		if (n > 0)
+		{
+			long save = zipvol.Tell();
+			zipvol.Seek(0, SEEK_SET);
+			zipvol.Read(COpenArchive::common_buf, (size_t)n);
+			zipvol.Seek(save, SEEK_SET);
+		}
+	}
+	return true;
+}
+
+bool COpenZip::CloseArchive()
+{
+	zipvol.Close();
+	return false;
+}
+
 bool COpenZip::FindFirst(INDIVIDUALINFO *lpSubInfo)
 {
 	cdhead.clear();
+	zipvol.Seek(0, SEEK_SET);
 	long offset=get_cdstructure_offset();
 	if(offset)
 		get_cdhead(offset);
@@ -63,6 +92,7 @@ bool COpenZip::Find_sub(INDIVIDUALINFO *lpSubInfo)
 	else
 	{
 		ZipCDHeader h=*cur_cdhead_it;
+		long cdLocal, cdOffset;
 		cur_cdhead_it++;
 		lstrcpy(lpSubInfo->szAttribute ,"----");
 		if ((h.attributes_e) & 0x01)
@@ -80,8 +110,10 @@ bool COpenZip::Find_sub(INDIVIDUALINFO *lpSubInfo)
 		/* Data descriptors: local sizes are zero; take real ones from central
 		   only when the central entry provably belongs to this member
 		   (leading-garbage/SFX with stale offsets must not inject garbage). */
+		cdLocal = zipvol.Tell() - (long)(30 + hdr.fnl + hdr.exl);
+		cdOffset = zipvol.Translate((int)h.disk_s, h.offset);
 		if (hdr.csz == 0 && hdr.usz == 0 && (h.csz != 0 || h.usz != 0) &&
-		    (h.flg & 8) && h.offset == (DWORD)(ftell(COpenZip::fp) - (30 + hdr.fnl + hdr.exl))) {
+		    (h.flg & 8) && cdOffset == cdLocal) {
 			hdr.csz = h.csz; hdr.usz = h.usz; hdr.crc = h.crc;
 			lpSubInfo->dwCompressedSize = h.csz;
 			lpSubInfo->dwOriginalSize = h.usz;
@@ -89,7 +121,7 @@ bool COpenZip::Find_sub(INDIVIDUALINFO *lpSubInfo)
 		}
 	}
 	//next
-	fseek( COpenZip::fp,hdr.csz,SEEK_CUR );
+	zipvol.Seek( (long)hdr.csz, SEEK_CUR );
 
 	lpSubInfo->wDate = hdr.dat;
 
@@ -107,7 +139,7 @@ bool COpenZip::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 	bool del = (buf==NULL);
 	if( buf==NULL ) buf = new unsigned char[65536];
 
-	if( 26 != fread(buf,1,26,COpenZip::fp) )
+	if( 26 != (int)zipvol.Read(buf,26) )
 		{ if(del)delete [] buf; return false; }
 
 	hdr->ver = ((buf[ 0])|(buf[ 1]<<8));
@@ -123,7 +155,7 @@ bool COpenZip::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 	hdr->aesStrength = 0;
 	hdr->aesMethod = 0;
 
-	if( hdr->fnl!=fread(buf,1,hdr->fnl,COpenZip::fp) )
+	if( hdr->fnl!=(int)zipvol.Read(buf,hdr->fnl) )
 		{ if(del)delete [] buf; return false; }
 
 	int l = (hdr->fnl>MAX_PATH-1)?(MAX_PATH-1):(hdr->fnl);
@@ -136,7 +168,7 @@ bool COpenZip::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 		{ if(del)delete [] buf; return false; }
 	if( pp-hdr->fnm != l )
 		{ if(del)delete [] buf; return false; }
-	if( hdr->exl != fread(buf,1,hdr->exl,COpenZip::fp) )
+	if( hdr->exl != (int)zipvol.Read(buf,hdr->exl) )
 		{ if(del)delete [] buf; return false; }
 
 	/* ZIP64: resolve 0xFFFFFFFF sizes from extra field 0x0001.
@@ -206,7 +238,7 @@ bool COpenZip::read_header( ZipLocalHeader* hdr,unsigned char* buf )
 bool COpenZip::doHeader( ZipLocalHeader* hdr,unsigned char* buf )
 {
 	int c, stage=0;
-	while( EOF != (c=fgetc(COpenZip::fp)) )
+	while( EOF != (c=zipvol.GetChar()) )
 	{
 			 if( c=='P'              ) stage++;
 		else if( c=='K' &&  stage==1 ) stage++;
@@ -214,10 +246,10 @@ bool COpenZip::doHeader( ZipLocalHeader* hdr,unsigned char* buf )
 		else if( c==0x04 && stage==3 )
 		{
 			stage++;
-			int x=ftell(COpenZip::fp);
+			long x=zipvol.Tell();
 			if( read_header( hdr,buf ) )
 				return true;
-			fseek( COpenZip::fp,x,SEEK_SET );
+			zipvol.Seek( x,SEEK_SET );
 		}
 		else stage=0;
 	}
@@ -227,13 +259,25 @@ bool COpenZip::doHeader( ZipLocalHeader* hdr,unsigned char* buf )
 long  COpenZip::get_cdstructure_offset()
 {
 	long offset=0;
-	long now=ftell(COpenZip::fp);
+	long now=zipvol.Tell();
+	ZipEndRecord e;
+	if( zipvol.ReadEndRecord(&e) )
+	{
+		offset = zipvol.Translate((int)e.cdDisk, e.cdOffset);
+		if( offset < 0 ) offset = 0;
+		zipvol.Seek(now,SEEK_SET);
+		return offset;
+	}
 	unsigned char* buf=COpenArchive::common_buf;
 
-	long    size = filelength( fileno( fp ));
-	size=(size>XACR_BUFSIZE)?XACR_BUFSIZE-1:size;
-	fseek(fp,size,SEEK_END);
-	fread(buf,1,size,fp);
+	long    size = zipvol.Size();
+	if( size>XACR_BUFSIZE ) size=XACR_BUFSIZE-1;
+	else size=size-1;
+	if( buf && size>0 )
+	{
+		zipvol.Seek(0,SEEK_SET);
+		zipvol.Read(buf,size);
+	}
 	ZipEndCDHeader h;
 	for(;size;size--)
 	{
@@ -246,32 +290,33 @@ long  COpenZip::get_cdstructure_offset()
 		if(buf[size]==0x50) size;//End of central dir recordÇæÇÊÅOÅO
 		else continue;
 		::memcpy(&h,&buf[size],sizeof(ZipEndCDHeader));
-		offset=h.offset;
+		offset=zipvol.Translate((int)h.nodw,h.offset);
+		if(offset<0) offset=0;
 		break;
 	}
 	if(size==0)//ë∂ç›ÇµÇ»Ç¢
 	{
-		fseek( COpenZip::fp,now,SEEK_SET );
+		zipvol.Seek(now,SEEK_SET);
 		return 0;
 	}
 	//èIóπèàóù
-	fseek( COpenZip::fp,now,SEEK_SET );
+	zipvol.Seek(now,SEEK_SET);
 	return offset;
 }
 void COpenZip::get_cdhead(long offset)
 {
-	long now=ftell(COpenZip::fp);
+	long now=zipvol.Tell();
 	ZipCDHeader h;
-	while(fseek(fp,offset,SEEK_SET)==0)
+	while(zipvol.Seek(offset,SEEK_SET))
 	{
 		memset(&h,0,sizeof(ZipCDHeader));
-		if( fread(&h,1,sizeof(ZipCDHeader),fp)!=sizeof(ZipCDHeader) )
+		if( (long)zipvol.Read(&h,sizeof(ZipCDHeader))!=(long)sizeof(ZipCDHeader) )
 			break;
-		offset+=sizeof(ZipCDHeader)+h.fnl+h.exl+h.fcl-2;
+		offset+=(long)sizeof(ZipCDHeader)+h.fnl+h.exl+h.fcl;
 		if(h.sig[0]==0x50 && h.sig[1]==0x4b && h.sig[2]==0x05 && h.sig[3]==0x06)
 			break;
 		cdhead.push_back(h);
 	}
 	//èIóπèàóù
-	fseek( COpenZip::fp,now,SEEK_SET );
+	zipvol.Seek(now,SEEK_SET);
 }

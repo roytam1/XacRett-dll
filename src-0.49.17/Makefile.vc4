@@ -199,6 +199,7 @@ OBJS = \
     $(OBJDIR)\ZacTool.obj \
     $(OBJDIR)\ZipPpmd.obj \
     $(OBJDIR)\ZipTool.obj \
+    $(OBJDIR)\ZipVolume.obj \
     $(OBJDIR)\ZooTool.obj \
     $(OBJDIR)\ZstdTool.obj \
     $(OBJDIR)\brotli_common_constants.obj \
@@ -836,6 +837,9 @@ $(OBJDIR)\ZipPpmd.obj : ZipPpmd.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\ZipTool.obj : ZipTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\ZipVolume.obj : ZipVolume.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\ZooTool.obj : ZooTool.cpp

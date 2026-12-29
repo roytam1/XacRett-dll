@@ -4,6 +4,7 @@
 
 #include "OpenArchive.h"
 #include <vector>
+#include "../ZipVolume.h"
 
 class COpenZip : public COpenArchive
 {
@@ -11,6 +12,8 @@ public: //-- COpenArchive 共通インターフェイス -----------
 
 	COpenZip() :COpenArchive( )
 	{COpenZip::fp=NULL;}
+	bool OpenArchive(LPCSTR szFileName);
+	bool CloseArchive();
 	bool FindFirst(INDIVIDUALINFO *lpSubInfo);
 	bool FindNext(INDIVIDUALINFO *lpSubInfo);
 private:
@@ -37,6 +40,11 @@ private:
 	//	BYTE ext[];
 	};
 	//Central directory structure
+#if !defined(__BORLANDC__)
+#pragma pack(1)
+#else
+#pragma option -a-
+#endif
 	struct ZipCDHeader
 	{
 		char sig[4];//0x02014b50
@@ -74,6 +82,11 @@ private:
 
 		WORD comment; // filename-len
 	};
+#if !defined(__BORLANDC__)
+#pragma pack()
+#else
+#pragma option -a.
+#endif
 	// 圧縮メソッドの種類
 	enum ZipMethod
 	{
@@ -105,6 +118,7 @@ private:
 	void get_cdhead(long offset);
 	std::vector<ZipCDHeader> cdhead;
 	std::vector<ZipCDHeader>::iterator cur_cdhead_it;
+	ZipVolume zipvol;
 };
 
 #endif

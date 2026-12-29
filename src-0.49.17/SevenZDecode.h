@@ -11,6 +11,7 @@
 
 #include <vector>
 #include <string>
+#include "ZipVolume.h"
 
 #ifndef FNAME_MAX32
 #define FNAME_MAX32 512
@@ -143,7 +144,7 @@ private:
 	// The next header is itself a 1-folder 7z archive; decode it into `out`.
 	bool decodeEncodedHeader( const BYTE* buf, DWORD len, BYTE** out, DWORD* outLen );
 
-	FILE*	m_fp;
+	ZipVolume	m_vol;
 	DWORD	m_fileSize;
 	DWORD	m_packPos;			// file offset of packed area (== 32 + PackPos)
 	DWORD	m_numPack;

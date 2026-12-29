@@ -267,6 +267,7 @@ OBJS = \
     $(OBJDIR)\ZipCrypto_cpp.obj \
     $(OBJDIR)\ZipPpmd_cpp.obj \
     $(OBJDIR)\ZipTool_cpp.obj \
+    $(OBJDIR)\ZipVolume_cpp.obj \
     $(OBJDIR)\ZooTool_cpp.obj \
     $(OBJDIR)\ZstdTool_cpp.obj \
     $(OBJDIR)\OpenArchive_OpenBsa_cpp.obj \
@@ -879,6 +880,9 @@ $(OBJDIR)\ZipPpmd_cpp.obj : ZipPpmd.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\ZipTool_cpp.obj : ZipTool.cpp
+	$(CC) $(CFLAGS_CPP) /Fo$@ $**
+
+$(OBJDIR)\ZipVolume_cpp.obj : ZipVolume.cpp
 	$(CC) $(CFLAGS_CPP) /Fo$@ $**
 
 $(OBJDIR)\ZooTool_cpp.obj : ZooTool.cpp
