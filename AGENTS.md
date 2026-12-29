@@ -5808,9 +5808,20 @@ applies the same RLE90 post-filter as Crunch (`0x90 0x00` = literal
 and by expanding the old raw outputs.  `UnSqueezeMember` now drives
 output through the existing `CrPutc`/`CrOut` RLE state (tap disabled),
 with bounds checks on tree-node indices and symbols.  Verified:
-`ARC-UTL.LBR`'s 7 members (`ARCADD/ARCCOPY/ARCDEL/ARCDIR/ARCGET/ARCRUN/
-ARCTYPE.CQM`) match the corresponding `.COM` members extracted from
-`ARC-UTL.ZIP` byte-for-byte (sizes 3072/2048/1664/1920/2048/1664/2304,
+`ARC-UTL.LBR`'s 7 members match the corresponding `.COM` members extracted
+from `ARC-UTL.ZIP` byte-for-byte (sizes 3072/2048/1664/1920/2048/1664/2304,
 including the 0x90 literal cases), and `fixtures/lbr/crlzh20.lbr` stays
 30/30.  Both sample archives are tracked under `fixtures/lbr/` with a
 README.  VC6 full rebuild 0 FAIL.
+
+### SQ embedded original filename (2026-12-29 follow-up)
+
+SQ members carry the original CP/M filename after the checksum
+(NUL-terminated); `LbrSqEmbeddedName` parses it (high bit masked, printable
+check, fallback to the LBR directory name), and both `COpenLbr::FindSub`
+and `CLbrTool::Extract` use it for listing/extraction/wildcard matching.
+`ARC-UTL.LBR` therefore lists and extracts `ARCADD.CPM` etc. instead of
+the `.CQM` directory names; the RLE90-decoded bytes still match the ZIP
+`.COM` members.  Stored/CrLZH/Crunch naming is unchanged (the CrLZH
+header can append comment/date text to the field).  VC6/VC4/Win64
+rebuilt and verified.

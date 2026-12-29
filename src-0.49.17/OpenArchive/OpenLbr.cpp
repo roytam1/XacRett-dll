@@ -4,6 +4,44 @@
 #define LBR_SECTOR 128
 #define LBR_ENTRY 32
 
+// SQ-squeezed (76 FF) members carry the original file name after the
+// 16-bit SQ checksum: NUL-terminated, high bit cleared (CP/M).  Used for
+// listing and extraction names; falls back to the LBR directory name.
+static bool LbrSqEmbeddedName(FILE* fp, long start, long memberBytes, char* out, int cap)
+{
+	int c, n = 0;
+	long left;
+	if( memberBytes <= 4 || cap < 2 )
+		return false;
+	if( fseek(fp, start, SEEK_SET)!=0 )
+		return false;
+	if( fgetc(fp)!=0x76 || fgetc(fp)!=0xFF )
+		return false;
+	fgetc(fp); fgetc(fp);// SQ checksum
+	left = memberBytes - 4;
+	while( left>0 )
+	{
+		c = fgetc(fp);
+		if( c<0 )
+			return false;
+		left--;
+		if( c==0 )
+		{
+			while( n>0 && (out[n-1]==' ' || out[n-1]=='.') )
+				n--;
+			out[n] = '\0';
+			return n>0;
+		}
+		if( n>=cap-1 )
+			return false;
+		c &= 0x7F;
+		if( c<0x20 )
+			return false;
+		out[n++] = (char)c;
+	}
+	return false;
+}
+
 // CP/M datestamp (days since 31 Dec 1977) to DOS date word. 0 on failure.
 static WORD CpmDateToDosDate(unsigned short cpmdate)
 {
@@ -143,6 +181,12 @@ bool COpenLbr::FindSub(INDIVIDUALINFO *lpSubInfo)
 			{
 				lstrcpy(lpSubInfo->szMode,"squeezd");
 				lpSubInfo->dwOriginalSize = 0;// known only after decode
+				{
+					char emb[MAX_PATH];
+					if( LbrSqEmbeddedName(COpenLbr::fp, (long)hdr.index*LBR_SECTOR,
+						(long)datasize, emb, sizeof(emb)) )
+						lstrcpyn(lpSubInfo->szFileName, emb, sizeof(lpSubInfo->szFileName));
+				}
 			}
 			else if((hdr.ext[1]=='z' || hdr.ext[1]=='Z')
 				&& magic[0]==0x76 && magic[1]==0xFE)

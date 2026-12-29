@@ -418,6 +418,44 @@ static bool UnCrunchMember(FILE* lbr, long start, long datasize, FILE* out)
 	return true;
 }
 
+// SQ-squeezed (76 FF) members carry the original file name after the
+// 16-bit SQ checksum: NUL-terminated, high bit cleared (CP/M).  Used for
+// listing and extraction names; falls back to the LBR directory name.
+static bool LbrSqEmbeddedName(FILE* fp, long start, long memberBytes, char* out, int cap)
+{
+	int c, n = 0;
+	long left;
+	if( memberBytes <= 4 || cap < 2 )
+		return false;
+	if( fseek(fp, start, SEEK_SET)!=0 )
+		return false;
+	if( fgetc(fp)!=0x76 || fgetc(fp)!=0xFF )
+		return false;
+	fgetc(fp); fgetc(fp);// SQ checksum
+	left = memberBytes - 4;
+	while( left>0 )
+	{
+		c = fgetc(fp);
+		if( c<0 )
+			return false;
+		left--;
+		if( c==0 )
+		{
+			while( n>0 && (out[n-1]==' ' || out[n-1]=='.') )
+				n--;
+			out[n] = '\0';
+			return n>0;
+		}
+		if( n>=cap-1 )
+			return false;
+		c &= 0x7F;
+		if( c<0x20 )
+			return false;
+		out[n++] = (char)c;
+	}
+	return false;
+}
+
 // Decode one squeezed (SQ, magic 76 FF) member to `out`.
 // `start` points at the member's first byte. Returns true on clean EOF.
 // SQ output has the same NCR RLE90 post-filter as Crunch (0x90 0x00 =
@@ -955,6 +993,13 @@ bool CLbrTool::Extract( const char* fname,const char* ddir )
 					&& magic[0]==0x76 && magic[1]==0xFD)
 					kind = 3;// CrLZH (LZSS + adaptive Huffman)
 			}
+		}
+
+		if( kind==1 )
+		{
+			char emb[MAX_PATH];
+			if( LbrSqEmbeddedName(lbr, start, (long)fullsize, emb, sizeof(emb)) )
+				lstrcpyn(outname, emb, sizeof(outname));
 		}
 
 		if (m_Endflg) return true;
