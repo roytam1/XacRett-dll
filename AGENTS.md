@@ -5874,3 +5874,82 @@ and `get_cdhead` advances by `sizeof + fnl + exl + fcl` (no `-2`).
 `platform.ja` (rearranged central directory) still lists 1481 members and
 extracts byte-exact; `runzipmatrix.py` is unchanged and `runnewmatrix.py`
 shows only the documented six stale zstd-sandwich failures.
+
+## ZOO sync with reference `../zoo` (2027-01-02)
+
+Pulled the decoder-relevant updates from the reference `../zoo` branch
+(`e4ae98e` Improve packing and unpacking speed and `022a70d` Improve LZH
+compression ratio; the encoder-only `encode.c`/`lzc.c`/`huf.c` ratio
+changes are not applicable to extraction).  Our provider had been a bare
+Zoo 2.10 port with duplicated unsafe header parsers, 8.3-only names, no
+CRC checking and no handling of deleted entries; it now matches the
+current reference behavior for extraction/listing.
+
+New shared unit `src-0.49.17/ZooFormat.{h,cpp}` (added to `XacRett.dsp`,
+`Makefile.vc4`, `Makefile.win64`) owns:
+
+- `ZooFmtReadHeader`: bounds-checked canonical header, old 34-byte and
+  new 42-byte forms, header tag, `zoo_start + zoo_minus == 0`, start
+  range and file size.
+- `ZooFmtReadEntry`: exact fixed 51-byte type-1 / 56-byte + variable
+  type-2 parsing (previously it fread a fixed `MAXDIRSIZE` from every
+  entry and used uninitialised bytes near EOF).  Reads `namlen`, `dirlen`,
+  `lfname`, `dirname`, and the optional 8-byte tail (system id, 3-byte
+  attributes, vflag, version) with bounds checks.  Note the reference
+  stores `var_dir_len` = 2 + names + 8 (not just names), `dirlen`/`namlen`
+  may include a trailing NUL, and `fname[13]` is not guaranteed to be
+  NUL-padded (the old `root.txt\0txt` fixture proves this); all names are
+  copied and terminated safely.
+- `ZooFmtEntryName` / `ZooFmtBuildName`: choose `lfname` for NIX/MS/
+  PORTABLE system ids when `namlen != 0`, else `fname`; combine directory
+  with the name into a backslash path; append `;version` when
+  `header.vdata & VFL_ON` and `entry.vflag & VFL_ON` (listing behavior;
+  reference `zoo x` extracts the base name without the suffix, which our
+  provider also does).
+- `ZooFmtCrcUpdate`: ZOO CRC-16 (reflected polynomial 0xA001, initial 0)
+  with the reference slicing-by-4 tables.  ZOO stores the CRC as a
+  16-bit field at `CRC_I`; the old code used the signed `to_short`, which
+  sign-extended values >= 0x8000 in listings (sample `readme` showed
+  `FFFFBA3F` instead of `0000BA3F`).
+
+`CZooTool` now uses `ZooFormat` and a bounded method-1 LZW decoder
+(`ZooDecodeLzw`): 9..13-bit little-endian codes, `CLEAR` 256 / `EOF` 257,
+dictionary reset/width growth, KwKwK case, compressed size limit, output
+size cap and streaming CRC.  Methods 0 and 2 go through
+`CLzhDecoder2::Decode` with a new optional output hook
+(`LzhWriteProc`/`void*`, default NULL; existing LZH/ARJ callers unchanged)
+that updates `ZooOutCtx` (CRC-16 + produced bytes).  Method 2 now uses the
+reference's fast match copy (non-wrapping, non-overlapping `memcpy` plus
+period doubling; safe source-ahead fallback) in `LzhDecoder2.cpp`, and
+that shared decoder now buffers input in 8 KB chunks (`getbyte()`) instead
+of `getc(in)` per bit; the LZH corpus result is unchanged
+(143 exact / 53 case-insensitive / 13 known-different / 0 no-output, and
+the LZH content A/B vs official differs only in the documented known
+cases).
+
+Extraction behavior changes:
+- deleted directory entries (`deleted != 0`) are skipped (reference
+  default); a live+deleted mixed archive lists/extracts only the live
+  members.
+- unsupported packing methods and corrupted/short input fail loudly:
+  CRC-16 mismatch, output size mismatch or unsupported method deletes the
+  partial member and returns false (no silent empty/wrong file).  Stored
+  method 0 requires `size_now == org_size`; method 1/2 bounded by
+  `size_now` and `org_size`.
+- path names go through `kiutil::pathMake` (long names, nested dirs, `-j`
+  flattening, 8.3 fallback, traversal sanitising).  `OpenZoo` uses the
+  same shared parser and loops over deleted entries; `ZooTool.cpp` and
+  `OpenZoo.cpp` no longer maintain separate divergent parsers.
+
+Verified against reference `zoo.exe` (built from `../zoo`, MSVC6):
+`sample.zoo` (`readme`, 7972 B, CRC 0000BA3F), generated method 0/1/2
+archives (4 members each, CRC checked; byte-identical to reference
+extraction), 4.4 MB method-1/2 benchmark outputs identical, long-name/
+long-directory archives extracted with all directory components and
+names identical both with and without `-j`, versioned `v.zoo` lists
+`f.txt;1` and extracts `f.txt`, mixed deleted archive lists/extracts only
+live members, and a hand-built old type-0 header + type-1 directory entry
+archive lists/extracts correctly.  Corrupted payloads for methods 0/1/2
+and sample fail with no output file; empty/short/random archives refuse
+without hang or crash.  The new LZH decoder paths were recompiled for
+VC6/VC4/Win64 and the 209-archive LZH corpus was re-scored clean.

@@ -19,6 +19,8 @@
 
 enum lzh_method{ LZS,LZ4,LZ5,LH0,LH1,LH2,LH3,LH4,LH5,LH6,LH7,ARJ,LZS2,UNKNOWN };
 
+typedef void (*LzhWriteProc)(const unsigned char* buf, unsigned int len, void* ctx);
+
 class CLzhDecoder2  
 {
 //
@@ -35,7 +37,8 @@ public:
 	// oriented LZSS methods; must be called before Decode()
 	bool SetLzsParams( int pos_bits, int len_bits );
 	void Decode( lzh_method mhd,FILE* infile,DWORD insize,
-								FILE* outfile,DWORD outsize );
+								FILE* outfile,DWORD outsize,
+								LzhWriteProc wproc=NULL, void* wctx=NULL );
 
 private:
 	void Unstore();
@@ -125,11 +128,19 @@ private:
 	int  pbit;
 	int  np;
 
+	// optional output hook (used by the ZOO provider for CRC/size checks)
+	LzhWriteProc outproc;
+	void* outctx;
+	void WriteOut( const BYTE* buf, DWORD len );
+
 	// bit’PˆÊ‚Ìread&write
 	void init_getbits();
 	void fillbuf(BYTE n);
 	WORD getbits(BYTE n);
+	int getbyte();
 	WORD bitbuf;BYTE subbitbuf,bitcount;
+	BYTE inbuf[8192];
+	int inpos,inlen;
 };
 
 #endif

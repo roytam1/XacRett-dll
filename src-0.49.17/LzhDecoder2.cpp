@@ -14,7 +14,7 @@ void CLzhDecoder2::Unstore()
 		{
 			if( how_much==-1 )
 				break;
-			fwrite(buf,1,how_much,out);
+			WriteOut((BYTE*)buf,(DWORD)how_much);
 		}
 		return;
 	}
@@ -24,18 +24,32 @@ void CLzhDecoder2::Unstore()
 		how_much = cmpsize>UNS_BUFSIZE?UNS_BUFSIZE:cmpsize;
 		if( 0>=(how_much=fread( buf,1,how_much,in )) )
 			break;
-		fwrite( buf,1,how_much,out );
+		WriteOut((BYTE*)buf,(DWORD)how_much);
 		cmpsize -= how_much;
 	}
 }
 
+void CLzhDecoder2::WriteOut( const BYTE* buf, DWORD len )
+{
+	if( len==0 ) return;
+	if( out )
+		fwrite( buf,1,len,out );
+	if( outproc )
+		outproc( buf,len,outctx );
+}
+
 void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
-										FILE* outfile,DWORD outsize )
+										FILE* outfile,DWORD outsize,
+										LzhWriteProc wproc, void* wctx )
 {
 	in      = infile;
 	cmpsize = insize;
 	out     = outfile;
 	orisize = outsize;
+	outproc = wproc;
+	outctx  = wctx;
+	inpos   = 0;
+	inlen   = 0;
 
 	DWORD dicsiz,dicbit;
 
@@ -196,7 +210,7 @@ void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 			text[loc++] = c;
 			if( loc==dicsiz )
 			{
-				fwrite(text,1,dicsiz,out);
+				WriteOut(text,dicsiz);
 				loc = 0;
 			}
 			count++;
@@ -209,22 +223,60 @@ void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 			if( (i=loc-i-1)<0 )
 				i += dicsiz;
 
-			for( int k=0; k<j; k++ )
+			/* Fast path (same simplification as the current ZOO LZH
+			   decoder): when neither source nor destination wraps and the
+			   ranges do not overlap in the source-ahead direction, copy
+			   with memcpy / period doubling instead of byte by byte. */
+			if( j>0 && loc+j<=(int)dicsiz && i+j<=(int)dicsiz &&
+			    ( i<=loc || i>=loc+j ) )
 			{
-				text[loc++] = text[i];
-				if( loc>=dicsiz )
+				if( i<loc )
 				{
-					fwrite( text,1,dicsiz,out );
+					int dist = loc - i;
+					if( dist<j )
+					{
+						int copied = dist;
+						memcpy( text+loc,text+i,(size_t)dist );
+						while( copied<j )
+						{
+							int chunk = copied;
+							if( chunk>j-copied ) chunk = j-copied;
+							memcpy( text+loc+copied,text+loc,(size_t)chunk );
+							copied += chunk;
+						}
+					}
+					else
+						memcpy( text+loc,text+i,(size_t)j );
+				}
+				else if( i!=loc )
+					memcpy( text+loc,text+i,(size_t)j );
+				/* i==loc: distance == dicsiz, old bytes already in place */
+				loc += j;
+				if( loc>=(int)dicsiz )
+				{
+					WriteOut( text,dicsiz );
 					loc = 0;
 				}
-				if( ++i>=(int)dicsiz )
-					i = 0;
+			}
+			else
+			{
+				for( int k=0; k<j; k++ )
+				{
+					text[loc++] = text[i];
+					if( loc>=dicsiz )
+					{
+						WriteOut( text,dicsiz );
+						loc = 0;
+					}
+					if( ++i>=(int)dicsiz )
+						i = 0;
+				}
 			}
 		}
 	}
 
 	if( loc!=0 )
-		fwrite( text,1,loc,out );
+		WriteOut( text,loc );
 
 	delete [] text;
 }
@@ -509,14 +561,14 @@ WORD CLzhDecoder2::decode_c_lz5()
 	if( flagcnt==0 )
 	{
 		flagcnt = 8;
-		flag = getc(in);
+		flag = getbyte();
 	}
 	flagcnt--;
-	c = getc(in);
+	c = getbyte();
 	if( (flag&1)==0 )
 	{
 		matchpos = c;
-		c = getc(in);
+		c = getbyte();
 		matchpos += (c&0xf0)<<4;
 		c &= 0x0f;
 		c += 0x100;
@@ -860,17 +912,33 @@ void CLzhDecoder2::init_getbits()
 	fillbuf(16);
 }
 
+int CLzhDecoder2::getbyte()
+{
+	if( inpos>=inlen )
+	{
+		DWORD want;
+		int got;
+		if( cmpsize==0 )
+			return 0;
+		want = cmpsize > sizeof(inbuf) ? (DWORD)sizeof(inbuf) : cmpsize;
+		got = (int)fread(inbuf,1,(size_t)want,in);
+		if( got<=0 )
+			{ cmpsize = 0; return 0; }
+		cmpsize -= (DWORD)got;
+		inpos = 0;
+		inlen = got;
+	}
+	return (int)inbuf[inpos++];
+}
+
 void CLzhDecoder2::fillbuf(BYTE n)
 {
 	while( n>bitcount )
 	{
 		n -= bitcount;
 		bitbuf = (bitbuf<<bitcount) + (subbitbuf>>(8-bitcount));
-		if( cmpsize!=0 )
-		{
-			cmpsize--;
-			subbitbuf = (BYTE)getc(in);
-		}
+		if( cmpsize!=0 || inpos<inlen )
+			subbitbuf = (BYTE)getbyte();
 		else
 			subbitbuf = 0;
 		bitcount = 8;

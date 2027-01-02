@@ -92,7 +92,8 @@ Conventions:
 | JAM LZ78 + refiner (May/96; Aug/96 reflection layer; 8 KiB buffered I/O, bulk phrase output) | `JamTool.cpp` (`CJamTool::unjam`, `try_aug96`, `read_code`, `read_bits`, `finish_code`, `write_string`, `shrink`, `jam_fill/flush`, `jam_write_byte/data`, `jam_getc`) | `CJamTool::Extract`; extension `.jam`/`.jam5`/`.jam8`; `OpenArchive/OpenJam.cpp`; `JAM_ENHANCED` ignored |
 | Fish/BinHex/UU/XX/MIME/BtoA/MacBinary/shar text encodings | `FishTool.cpp:CFishTool::decode86/decode464924`, `HqxTool.cpp:CHqxTool::GetByteRaw/GetByte/DoDataFork`, `UnixDecoderTool.cpp`, `MimeTool.cpp:CMimeTool::DoData`, `AtoBTool.cpp`, `MacBinTool.cpp:CMacBinTool::doContent`, `SharTool.cpp:CSharTool::Extract` (uudecode heredocs) | Corresponding `Tool.cpp:Extract` and `OpenArchive/Open*.cpp` listers |
 | DMG base64 plist `blkx` parse + per-block zlib (no ADC/LZFSE/bzip2 paths) | `DmgTool.cpp` (`base64Decode`, `zlibDecode`, `inflateBlock`, `hfsExpand`), `OpenArchive/OpenDmg.cpp` (same parser, temp-file names only) | `DmgTool.cpp:CDmgTool::Extract` (`DmgTool.cpp:97-136`) |
-| ZOO member data through the LZH-lineage decoder | `ZooTool.cpp`, `LzhDecoder2.cpp:CLzhDecoder2` | `CZooTool::Extract` (`ZooTool.cpp:424`) |
+| ZOO archive parser, long names/dirs, deleted entries, CRC-16 (slicing-by-4) and LZW method 1 | `ZooFormat.cpp` (`ZooFmtReadHeader`, `ZooFmtReadEntry`, `ZooFmtBuildName`, `ZooFmtCrcUpdate`), `ZooTool.cpp` (`ZooDecodeLzw`, `ZooOutCb`) | `CZooTool::Check/Extract`, `OpenArchive/OpenZoo.cpp` |
+| ZOO method 2 LZH through the LZH-lineage decoder (output hook for CRC/size, fast match copy, buffered input) | `LzhDecoder2.cpp:CLzhDecoder2::Decode/WriteOut/getbyte`, `ZooTool.cpp:CZooTool::Extract` | `CZooTool::Extract`; shared with ARJ/LZH providers |
 
 ## 3. Containers, transforms and filters
 

@@ -697,6 +697,10 @@ SOURCE=.\ZipVolume.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\ZooFormat.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\ZooTool.cpp
 # End Source File
 # Begin Source File
@@ -1190,6 +1194,10 @@ SOURCE=.\ZipTool.h
 # Begin Source File
 
 SOURCE=.\ZipVolume.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\ZooFormat.h
 # End Source File
 # Begin Source File
 
