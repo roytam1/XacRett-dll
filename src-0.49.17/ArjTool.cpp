@@ -89,7 +89,10 @@ bool CArjTool::Extract( const char* fname,const char* ddir )
 			lzh.Decode( ARJ,arj,h_Compsize,NULL,h_Origsize,WriteProc,this,true );
 			break;
 		case 4:
-			decOk = Decode_f();
+			if( h_ArjVer==1 )
+				decOk = Decode_old4();
+			else
+				decOk = Decode_f();
 			break;
 		case 7:
 			lzh.Decode( ARJ7,arj,h_Compsize,NULL,h_Origsize,WriteProc,this,true );
@@ -350,8 +353,6 @@ bool CArjTool::IsValidFlags()
 		return false;
 	if( h_Method>4 && h_Method!=7 )
 		return false;
-	if( h_Method==4 && h_ArjVer==1 )
-		return false;
 	if( h_FileType!=BINARY_TYPE && h_FileType!=TEXT_TYPE &&
 	    h_FileType!=DIR_TYPE )
 		return false;
@@ -513,3 +514,149 @@ bool CArjTool::Decode_f()
 	delete [] text;
 	return ok;
 }
+// ARJ 0.13a/0.14a method 4 (pre-0.15): LZSS with an 8K ring and
+// Elias-gamma-style length/pointer codes (see ARJ013a.lst sub_15CB3).
+struct ArjOld4Reader
+{
+	FILE* f;
+	DWORD left;
+	BYTE buf[4096];
+	int pos;
+	int len;
+	int cur;
+	int bitpos;
+	bool overrun;
+};
+
+static int ArjOld4GetByte( ArjOld4Reader* r )
+{
+	if( r->pos>=r->len )
+	{
+		if( r->left==0 )
+		{
+			r->overrun = true;
+			return -1;
+		}
+		DWORD want = r->left < (DWORD)sizeof(r->buf) ? r->left : (DWORD)sizeof(r->buf);
+		size_t got = fread( r->buf,1,(size_t)want,r->f );
+		if( got==0 )
+		{
+			r->overrun = true;
+			return -1;
+		}
+		r->left -= (DWORD)got;
+		r->pos = 0;
+		r->len = (int)got;
+	}
+	return r->buf[r->pos++];
+}
+
+static int ArjOld4GetBit( ArjOld4Reader* r )
+{
+	if( r->bitpos==0 )
+	{
+		int c = ArjOld4GetByte( r );
+		if( c<0 ) return 0;
+		r->cur = c;
+		r->bitpos = 8;
+	}
+	r->bitpos--;
+	return (r->cur >> r->bitpos) & 1;
+}
+
+static bool ArjOld4GetBits( ArjOld4Reader* r, int n, unsigned long* out )
+{
+	unsigned long v = 0;
+	while( n-- > 0 )
+	{
+		v = (v<<1) | (unsigned long)ArjOld4GetBit( r );
+		if( r->overrun ) return false;
+	}
+	*out = v;
+	return true;
+}
+
+bool CArjTool::Decode_old4()
+{
+	BYTE* ring = new BYTE[8192];
+	if( !ring ) return false;
+	memset( ring,' ',8192 );
+
+	ArjOld4Reader rd;
+	rd.f = arj;
+	rd.left = h_Compsize;
+	rd.pos = rd.len = 0;
+	rd.cur = 0;
+	rd.bitpos = 0;
+	rd.overrun = false;
+
+	DWORD produced = 0;
+	int pos = 0;
+	bool ok = true;
+	while( produced<h_Origsize && ok )
+	{
+		int k = 0;
+		while( ArjOld4GetBit( &rd )==1 )
+		{
+			if( ++k>16 ) { ok = false; break; }
+		}
+		if( rd.overrun ) { ok = false; break; }
+		if( !ok ) break;
+
+		unsigned long val = 0;
+		if( k!=0 )
+		{
+			unsigned long low = 0;
+			if( !ArjOld4GetBits( &rd,k,&low ) ) { ok = false; break; }
+			val = ((1UL<<k)-1) + low;
+		}
+		if( val==0 )
+		{
+			unsigned long c = 0;
+			if( !ArjOld4GetBits( &rd,8,&c ) ) { ok = false; break; }
+			ring[pos] = (BYTE)c;
+			pos = (pos+1)&8191;
+			produced++;
+			if( pos==0 )
+			{
+				WriteProc( ring,8192,this );
+				if( writeError ) { ok = false; break; }
+			}
+		}
+		else
+		{
+			unsigned long length = val + 2;
+			if( length > (unsigned long)(h_Origsize-produced) ) { ok = false; break; }
+			int pbits = 0;
+			while( ArjOld4GetBit( &rd )==1 )
+			{
+				if( ++pbits>16 ) { ok = false; break; }
+			}
+			if( !ok || rd.overrun ) { ok = false; break; }
+			unsigned long low = 0;
+			if( !ArjOld4GetBits( &rd,9+pbits,&low ) ) { ok = false; break; }
+			unsigned long ptr = 512UL*((1UL<<pbits)-1UL) + low;
+			int src = (int)(((unsigned long)pos - ptr - 1UL) & 0x1FFFU);
+			for( unsigned long j=0; j<length; j++ )
+			{
+				BYTE ch = ring[src];
+				src = (src+1)&8191;
+				ring[pos] = ch;
+				pos = (pos+1)&8191;
+				produced++;
+				if( pos==0 )
+				{
+					WriteProc( ring,8192,this );
+					if( writeError ) { ok = false; break; }
+				}
+			}
+		}
+	}
+	if( ok && pos!=0 && !writeError )
+		WriteProc( ring,pos,this );
+	if( produced!=h_Origsize || writeError )
+		ok = false;
+	delete [] ring;
+	return ok;
+}
+

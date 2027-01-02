@@ -6009,3 +6009,45 @@ long directory).  The expected payload for the three LICENCE archives is the hou
 Verified: ARJ fixtures + fresh ARJ32/gup matrices byte-exact on VC6, VC4 (full compile + wrapped response link) and Win64; 90 mutated/truncated ARJ inputs and crafted
 huge-original-size/bad-CRC/empty/short cases fail fast with no output or hang; VC6
 full build 310+ units 0 FAIL; LZH corpus unchanged; ZOO sample unchanged.
+
+
+## ARJ pre-0.15 method 4 (ARJ 0.13a / 0.14a) -- DONE (2027-01-02)
+
+`ARJ013A4.ARJ` (49480 byte `ARJ013A.EXE`) and `ARJ014A4.ARJ` (57142 byte
+`ARJ014A.EXE`) used a different method 4 from the modern 16K-dictionary
+unary codec.  `IsValidFlags` used to reject `(method==4 && arj_nbr==1)` (the
+old unarj safety check), which made both archives list as 0 members and extract
+nothing.  The format was recovered from the IDA listing `ARJ013a.lst` in the
+workarea root (`../arj_old/`, where the authentic 0.13a/0.14a executables and
+`msdos.exe` live; reference only, never vendored).  Dispatch chain:
+`sub_15CB3` is the old method-4 decoder, `sub_158D8` the encoder; called for
+`method==4` from the extraction/test paths.
+
+The old method 4 is simple LZSS over an **8192-byte ring initialised to spaces**
+with MSB-first bits and Elias-gamma-style codes:
+- length code: count `k` leading 1 bits until a 0; value = `(2^k - 1) + k raw
+  bits` (k=0 -> 0).  `0` means an 8-bit literal follows; otherwise match length
+  is `value + 2`.
+- pointer code (only after a match): starts at width 9; count `k` leading 1
+  bits, then read `9+k` raw bits; pointer = `512*(2^k - 1) + raw`; source is
+  `(pos - pointer - 1) & 0x1FFF` (distance = pointer+1, max 8192).
+- output bytes are written into the ring and flushed in 8192-byte ring blocks;
+  CRC-32 is over the raw output.
+
+Implemented as `CArjTool::Decode_old4()` with a bounded local bit reader
+(`ArjOld4GetByte/GetBit/GetBits`; stops on exhausted `h_Compsize`, clamps
+gamma `k` to 16, refuses a match longer than remaining original size, and
+writes through the existing `WriteProc` CRC/size hook).  `Extract` picks it
+when `h_Method==4 && h_ArjVer==1`; `h_ArjVer!=1` keeps the modern `Decode_f`;
+`OpenArj` no longer rejects old method 4 in listing.  Old methods 1-3 were
+also checked with fresh archives from `ARJ013a.EXE`/`ARJ014a.EXE`; they already
+decode correctly through `LzhDecoder2` ARJ mode.
+
+Verified: `ARJ013A4.ARJ` extracts byte-exact to the authentic 49480-byte
+`ARJ013a.EXE` (CRC `6AAD67BF`); `ARJ014A4.ARJ` to the 57142-byte
+`ARJ014a.EXE` (CRC `693CED0A`); fresh 0.13a/0.14a method-1/2/3/4 archives of
+the house `LICENCE` all extract byte-exact to CRC `BF47A28B`; old-method-4 edge
+archives (empty, 1 byte stored fallback, 250 B text, 70 KB zeros, 80 KB
+pattern) extract byte-exact; payload-flip and truncation negatives delete the
+partial file and fail fast.  Both old fixtures are tracked under
+`fixtures/arj/` (`ARJ013A4.ARJ`, `ARJ014A4.ARJ`); README/docs updated.

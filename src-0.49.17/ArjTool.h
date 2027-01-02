@@ -45,6 +45,7 @@ private:
 	static void WriteProc( const unsigned char* buf, unsigned int len, void* ctx );
 
 	bool Decode_f();
+	bool Decode_old4();
 
 	FILE *arj,*out;
 	bool inputOverrun;

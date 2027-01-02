@@ -231,8 +231,6 @@ bool COpenArj::IsValidFlags()
 		return false;
 	if( ahdr.h_Method>4 && ahdr.h_Method!=7 )
 		return false;
-	if( ahdr.h_Method==4 && ahdr.h_ArjVer==1 )
-		return false;
 	if( ahdr.h_FileType!=BINARY_TYPE && ahdr.h_FileType!=TEXT_TYPE &&
 	    ahdr.h_FileType!=DIR_TYPE )
 		return false;
