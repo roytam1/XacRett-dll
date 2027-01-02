@@ -5953,3 +5953,59 @@ archive lists/extracts correctly.  Corrupted payloads for methods 0/1/2
 and sample fail with no output file; empty/short/random archives refuse
 without hang or crash.  The new LZH decoder paths were recompiled for
 VC6/VC4/Win64 and the 209-archive LZH corpus was re-scored clean.
+
+
+## ARJ: gup method 7, authentic ARJ32 verification, CRC/header hardening (2027-01-02)
+
+The ARJ provider now decodes **method 7** (GNU ARJ / gup mode 7, 64K dictionary) in
+addition to methods 0-4.  It is implemented as `ARJ7` in `LzhDecoder2` (same static
+Huffman LZ77 as the 26K `ARJ` mode, `dicsiz=65536`); the shared static decoder also
+gained a 512-code alphabet (`NC=512`, covering the format's 3..258 match range) and
+general table/reader hardening (table-code sum/bounds checks, guard loops, safe
+`read_pt_len`/`read_c_len`, bounded truncated input).  For ARJ calls `Decode` takes a
+new optional `strict` flag: when the compressed input is exhausted the reader tolerates
+64 zero-padded bytes (valid encoders need a little endian padding/prefetch) and then
+stops instead of spinning on huge declared output sizes; LZH/ZOO keep the old default
+behaviour and their 209-archive lhasa corpus is unchanged (143 exact / 53
+case-insensitive / 13 known-different / 0 no-output).
+
+**Authentic tests.**  `ARJ32.EXE` 3.09 is in the workarea root (never vendored) and is
+the oracle for methods 0-4: archives with text, binary, zeros, empty, long filenames
+and a nested directory extract byte-identically on VC6/VC4/Win64 (`ARJ32 x` agrees on
+the tree).  gup 0.0.7 was built for reference in TEMP (`../gup` is study-only, never
+vendored) and used for method-7 archives (including a 46 KB far-distance test whose
+match distance exceeds 26K and a 131 KB multi-block file); every member extracts
+byte-exact on all three builds.  Note the upstream `gup/test/resultok.arj` fixture is
+internally corrupt (`compsize` overruns the next header by 1-6 bytes); gup's own
+`l`/`x` stops after two entries, so do not use it as the expected oracle.  Tracked
+fixtures are now in `fixtures/arj/`: `LICENCE-m1.arj` and `LICENCE-m4.arj` (ARJ32
+3.09), `LICENCE-m7.arj` (gup 0.0.7), and `tree-m4.arj` (ARJ32 long filename + nested
+long directory).  The expected payload for the three LICENCE archives is the house
+18340-byte LICENCE (CRC `BF47A28B`).
+
+**Provider hardening** (`ArjTool.cpp/.h`, `OpenArchive/OpenArj.cpp`):
+- Header validation is shared in behaviour between listing/extraction: header CRC,
+  `h_Size` bounds (>=30 and <=max), `first_hdr_size` and NUL-terminated filename
+  bounds, main/end marker handling, bounded extended-header chain (size cap/guard,
+  seek checked).  Listing `FindSub` is a loop (no recursion stack on skipped entries).
+- Extraction verifies both exact output size and CRC-32 for every decoded member (via
+  `WriteProc` for methods 0-3/7 and `fwrite_crc` for method 4), deletes a failed member
+  and returns failure instead of leaving corrupt/0-byte output.  The file pointer is
+  always seeked to `data_start + h_Compsize` after a member (including padding) so a
+  decoder that does not consume trailing bytes cannot desync the next header.
+- Method 4: `Decode_f` returns success/failure, initialises its 26K ring to spaces,
+  clips/refuses an overlong match, tracks input exhaustion with the same 64-byte zero
+  tolerance and avoids unbounded output; its text-mode writer no longer reverses the
+  bytes/drops the first byte (it now writes forward through stdio as before).
+- Directory entries (`file_type=3`) are listed (`D` attribute, `m0`) and created on
+  extraction; they are still dropped under `-j`, as with BSA/Zip.  Extraction masks
+  attributes to the five Win32 file bits.
+- `FindHeader` bound-checks candidate size/CRC against the bytes actually present (fixes
+  unsigned underflow on short files); oversized compressed sizes (>2GB-1) are refused.
+- Known unsupported: ARJ garble/encryption (`flags & 0x01`, skipped as official did),
+  multi-volume chains, and gup-private `NI_MODE_*` `0x10-0x19` modes (gup's standard
+  method 7 is supported; the private formats are not).
+
+Verified: ARJ fixtures + fresh ARJ32/gup matrices byte-exact on VC6, VC4 (full compile + wrapped response link) and Win64; 90 mutated/truncated ARJ inputs and crafted
+huge-original-size/bad-CRC/empty/short cases fail fast with no output or hang; VC6
+full build 310+ units 0 FAIL; LZH corpus unchanged; ZOO sample unchanged.

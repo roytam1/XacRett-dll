@@ -40,7 +40,8 @@ void CLzhDecoder2::WriteOut( const BYTE* buf, DWORD len )
 
 void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 										FILE* outfile,DWORD outsize,
-										LzhWriteProc wproc, void* wctx )
+										LzhWriteProc wproc, void* wctx,
+										bool strict )
 {
 	in      = infile;
 	cmpsize = insize;
@@ -50,6 +51,10 @@ void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 	outctx  = wctx;
 	inpos   = 0;
 	inlen   = 0;
+	strictInput  = strict;
+	inputOverrun = false;
+	tableError   = false;
+	zeroPad      = 0;
 
 	DWORD dicsiz,dicbit;
 
@@ -61,6 +66,7 @@ void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 	default:			return;
 
 	case ARJ:	np=17,pbit=5,dicsiz=26624;break;
+	case ARJ7:	np=17,pbit=5,dicsiz=65536;break;
 	case LH4:	np=14,pbit=4,dicbit=12,dicsiz=(1<<dicbit);break;
 	case LH5:	np=14,pbit=4,dicbit=13,dicsiz=(1<<dicbit);break;
 	case LH6:	np=16,pbit=5,dicbit=15,dicsiz=(1<<dicbit);break;
@@ -78,7 +84,7 @@ void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 	BYTE* text = new BYTE[dicsiz];
 	memset( text,' ',dicsiz );
 
-	if( LH4<=mhd && mhd<=ARJ )
+	if( LH4<=mhd && mhd<=ARJ7 )
 	{
 		init_getbits();
 		blocksize = 0;
@@ -201,7 +207,8 @@ void CLzhDecoder2::Decode( lzh_method mhd,FILE* infile,DWORD insize,
 	else if( mhd==LZS2 )
 		offset=0x0100-lzs_threshold;
 	else offset=0x0100-3;
-	while( count<orisize )
+	while( count<orisize && !tableError &&
+	       !(strictInput && inputOverrun) )
 	{
 		int c = Decode_C(mhd);
 
@@ -287,6 +294,7 @@ void CLzhDecoder2::make_table(WORD nchar,BYTE* bitlen,
 								WORD tablebits,WORD* table)
 {
 	WORD count[17],weight[17],start[17],total,*p;
+	unsigned long sum;
 	unsigned int i;
 	int j,k,l,m,n,avail;
 
@@ -299,16 +307,28 @@ void CLzhDecoder2::make_table(WORD nchar,BYTE* bitlen,
 	}
 
 	for( i=0; i<nchar; i++ )
+	{
+		if( bitlen[i]>16 )
+		{
+			tableError = true;
+			return;
+		}
 		count[bitlen[i]]++;
+	}
 
 	total = 0;
+	sum = 0;
 	for( i=1; i<=16; i++ )
 	{
 		start[i] = total;
 		total += weight[i] * count[i];
+		sum += (unsigned long)weight[i] * count[i];
 	}
-	if( (total & 0xffff) != 0 )
-		return;//error("Bad table (5)\n");
+	if( sum != 0x10000UL )
+	{
+		tableError = true;
+		return;
+	}
 
 	m = 16 - tablebits;
 	for( i=1; i<=tablebits; i++ )
@@ -343,6 +363,11 @@ void CLzhDecoder2::make_table(WORD nchar,BYTE* bitlen,
 			{
 				if (*p == 0)
 				{
+					if( avail >= 2*NC-1 )
+					{
+						tableError = true;
+						return;
+					}
 					right[avail] = left[avail] = 0;
 					*p = avail++;
 				}
@@ -362,9 +387,19 @@ void CLzhDecoder2::read_pt_len(short nn,short nbit,short i_special)
 {
 	short i, c, n=getbits((BYTE)nbit);
 
+	if( n>nn )
+	{
+		tableError = true;
+		return;
+	}
 	if( n==0 )
 	{
 		c = getbits((BYTE)nbit);
+		if( c>=nn )
+		{
+			tableError = true;
+			return;
+		}
 		for( i=0; i<nn; i++ )	pt_len[i] = 0;
 		for( i=0; i<256; i++ )	pt_table[i] = c;
 	}
@@ -383,13 +418,30 @@ void CLzhDecoder2::read_pt_len(short nn,short nbit,short i_special)
 					c++;
 				}
 			}
+			if( c>16 )
+			{
+				tableError = true;
+				return;
+			}
 			fillbuf( (c<7) ? 3 : c-3 );
+			if( i>=nn )
+			{
+				tableError = true;
+				return;
+			}
 			pt_len[i++] = (BYTE)c;
 			if( i==i_special )
 			{
 				c = getbits(2);
 				while( --c>=0 )
+				{
+					if( i>=nn )
+					{
+						tableError = true;
+						return;
+					}
 					pt_len[i++] = 0;
+				}
 			}
 		}
 		while( i<nn )
@@ -402,27 +454,48 @@ void CLzhDecoder2::read_c_len()
 {
 	short i, c, n=getbits(CBIT);
 
+	if( n>NC )
+	{
+		tableError = true;
+		return;
+	}
 	if( n==0 )
 	{
 		c = getbits(CBIT);
+		if( c>=NC )
+		{
+			tableError = true;
+			return;
+		}
 		for( i=0; i<NC; i++ )	c_len[i] = 0;
 		for( i=0; i<4096; i++ )	c_table[i] = c;
 	}
 	else
 	{
 		short i = 0;
-		while( i<n )
+		while( i<n && !tableError )
 		{
 			c = pt_table[ bitbuf>>(16-8) ];
 			if( c>=NT )
 			{
 				WORD mask = 1<<(16-9);
+				int guard = 0;
 				do
 				{
+					if( ++guard>20 )
+					{
+						tableError = true;
+						return;
+					}
 					if( bitbuf&mask )c = right[c];
 					else			 c = left[c];
 					mask >>= 1;
 				}while( c>=NT );
+			}
+			if( c>=NT )
+			{
+				tableError = true;
+				return;
 			}
 			fillbuf(pt_len[c]);
 			if( c<=2 )
@@ -431,14 +504,29 @@ void CLzhDecoder2::read_c_len()
 				else if( c==1 )	c = getbits(4) + 3;
 				else			c = getbits(CBIT) + 20;
 				while( --c>=0 )
+				{
+					if( i>=NC )
+					{
+						tableError = true;
+						return;
+					}
 					c_len[i++] = 0;
+				}
 			}
 			else
+			{
+				if( i>=NC )
+				{
+					tableError = true;
+					return;
+				}
 				c_len[i++] = c-2;
+			}
 		}
 		while( i<NC )
 			c_len[i++]=0;
-		make_table(NC,c_len,12,c_table);
+		if( !tableError )
+			make_table(NC,c_len,12,c_table);
 	}
 }
 
@@ -450,19 +538,30 @@ WORD CLzhDecoder2::decode_c_st1()
 	{
 		blocksize = getbits(16);
 		read_pt_len(NT,TBIT,3);
+		if( tableError ) return 0;
 		read_c_len();
+		if( tableError ) return 0;
 		read_pt_len(np,pbit,-1);
+		if( tableError ) return 0;
 	}
 	blocksize--;
 	j = c_table[ bitbuf>>4 ];
 	if( j<NC )
+	{
 		fillbuf(c_len[j]);
+	}
 	else
 	{
 		fillbuf(12);
 		mask = 1 << (16-1);
+		int guard = 0;
 		do
 		{
+			if( ++guard>20 )
+			{
+				tableError = true;
+				return 0;
+			}
 			if( bitbuf&mask )	j = right[j];
 			else				j = left[j];
 			mask >>= 1;
@@ -478,13 +577,21 @@ WORD CLzhDecoder2::decode_p_st1()
 
 	j = pt_table[ bitbuf>>(16-8) ];
 	if( j<np )
+	{
 		fillbuf(pt_len[j]);
+	}
 	else
 	{
 		fillbuf(8);
 		mask = 1 << (16-1);
+		int guard = 0;
 		do
 		{
+			if( ++guard>20 )
+			{
+				tableError = true;
+				return 0;
+			}
 			if( bitbuf&mask )	j = right[j];
 			else				j = left[j];
 			mask >>= 1;
@@ -919,11 +1026,14 @@ int CLzhDecoder2::getbyte()
 		DWORD want;
 		int got;
 		if( cmpsize==0 )
+		{
+			inputOverrun = true;
 			return 0;
+		}
 		want = cmpsize > sizeof(inbuf) ? (DWORD)sizeof(inbuf) : cmpsize;
 		got = (int)fread(inbuf,1,(size_t)want,in);
 		if( got<=0 )
-			{ cmpsize = 0; return 0; }
+			{ cmpsize = 0; inputOverrun = true; return 0; }
 		cmpsize -= (DWORD)got;
 		inpos = 0;
 		inlen = got;
@@ -940,7 +1050,11 @@ void CLzhDecoder2::fillbuf(BYTE n)
 		if( cmpsize!=0 || inpos<inlen )
 			subbitbuf = (BYTE)getbyte();
 		else
+		{
 			subbitbuf = 0;
+			if( ++zeroPad>64 )
+				inputOverrun = true;
+		}
 		bitcount = 8;
 	}
 	bitcount -= n;

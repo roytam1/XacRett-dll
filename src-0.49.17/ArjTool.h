@@ -40,10 +40,20 @@ private:
 	int FindHeader( const unsigned char* hdr, unsigned long siz );
 	bool ReadHeader();
 	bool IsValidFlags();
+	bool SkipCompressed();
+	bool SeekAfterData( long start );
+	static void WriteProc( const unsigned char* buf, unsigned int len, void* ctx );
 
-	void Decode_f();
+	bool Decode_f();
 
 	FILE *arj,*out;
+	bool inputOverrun;
+	bool m_atEnd;
+	bool m_badHeader;
+	bool writeError;
+	DWORD outCount;
+	DWORD m_compLeft;
+	int zeroPad;
 
 // デコードサブルーチン
 	WORD bitbuf;

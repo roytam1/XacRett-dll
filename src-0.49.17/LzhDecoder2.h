@@ -7,7 +7,7 @@
 #define NT      (16+3)
 #define TBIT 	5
 #define CBIT	9
-#define NC 	    (255+MAXMATCH+2-THRESHOLD)
+#define NC 	    512
 #define NPT 	0x80
 
 #define N_CHAR      (256+60-THRESHOLD+1)
@@ -17,7 +17,7 @@
 #define ROOT_C      0
 #define ROOT_P      TREESIZE_C
 
-enum lzh_method{ LZS,LZ4,LZ5,LH0,LH1,LH2,LH3,LH4,LH5,LH6,LH7,ARJ,LZS2,UNKNOWN };
+enum lzh_method{ LZS,LZ4,LZ5,LH0,LH1,LH2,LH3,LH4,LH5,LH6,LH7,ARJ,ARJ7,LZS2,UNKNOWN };
 
 typedef void (*LzhWriteProc)(const unsigned char* buf, unsigned int len, void* ctx);
 
@@ -38,7 +38,8 @@ public:
 	bool SetLzsParams( int pos_bits, int len_bits );
 	void Decode( lzh_method mhd,FILE* infile,DWORD insize,
 								FILE* outfile,DWORD outsize,
-								LzhWriteProc wproc=NULL, void* wctx=NULL );
+								LzhWriteProc wproc=NULL, void* wctx=NULL,
+								bool strict=false );
 
 private:
 	void Unstore();
@@ -51,6 +52,7 @@ private:
 		case LZ5:return decode_c_lz5();
 		case LZS2:return decode_c_lzs2();
 		case ARJ:
+		case ARJ7:
 		case LH4:
 		case LH5:
 		case LH6:
@@ -65,6 +67,7 @@ private:
 		case LZ5:return decode_p_lz5();
 		case LZS2:return decode_p_lzs2();
 		case ARJ:
+		case ARJ7:
 		case LH4:
 		case LH5:
 		case LH6:
@@ -132,6 +135,10 @@ private:
 	LzhWriteProc outproc;
 	void* outctx;
 	void WriteOut( const BYTE* buf, DWORD len );
+	bool strictInput;
+	bool inputOverrun;
+	bool tableError;
+	int zeroPad;
 
 	// bit’PˆÊ‚Ìread&write
 	void init_getbits();

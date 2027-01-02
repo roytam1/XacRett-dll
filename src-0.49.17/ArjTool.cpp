@@ -14,6 +14,8 @@ bool CArjTool::Check( const char* fname, unsigned long fsize )
 
 bool CArjTool::Extract( const char* fname,const char* ddir )
 {
+	m_atEnd = false;
+	m_badHeader = false;
 	// 書庫オープン
 	if( !(arj = fopen( fname,"rb" )) )
 		return false;
@@ -41,49 +43,89 @@ bool CArjTool::Extract( const char* fname,const char* ddir )
 		// 正常なヘッダかどうか検証 & 出力先ファイル作成
 		if( !IsValidFlags()	)
 		{
-		    fseek( arj,h_Compsize,SEEK_CUR );
+			if( !SkipCompressed() ) { fclose( arj ); return false; }
 			continue;
 		}
 		
 		if (m_Endflg) return true;//追加 By Bonty
 		if (!CheckStr(h_Filename))//追加 By Bonty
 		{
-			fseek( arj,h_Compsize,SEEK_CUR );
+			if( !SkipCompressed() ) { fclose( arj ); return false; }
 			continue;
 		}
 
+		if( h_FileType==3 )
+		{
+			char* dname = kiutil::pathMake( h_Filename );
+			if( !kiutil::m_nodir && dname && *dname )
+				CreateDirectory( dname,NULL );
+			if( !SkipCompressed() ) { fclose( arj ); return false; }
+			continue;
+		}
+
+		long dataPos = ftell( arj );
+		if( dataPos<0 ) { fclose( arj ); return false; }
 		out = fopen( name=kiutil::pathMake(h_Filename),
 								(h_FileType&1)?"w":"wb" );
 		if( !out )
 		{
-		    fseek( arj,h_Compsize,SEEK_CUR );
+			if( !SkipCompressed() ) { fclose( arj ); return false; }
 			continue;
 		}
 
 		// 展開
 		crc = 0xffffffff;
+		outCount = 0;
+		writeError = false;
+		bool decOk = true;
 		switch( h_Method )
 		{
 		case 0:
-			lzh.Decode( LH0,arj,h_Compsize,out,h_Origsize );
+			lzh.Decode( LH0,arj,h_Compsize,NULL,h_Origsize,WriteProc,this,true );
 			break;
 		case 1:
 		case 2:
 		case 3:
-			lzh.Decode( ARJ,arj,h_Compsize,out,h_Origsize);
+			lzh.Decode( ARJ,arj,h_Compsize,NULL,h_Origsize,WriteProc,this,true );
 			break;
 		case 4:
-			Decode_f();
+			decOk = Decode_f();
+			break;
+		case 7:
+			lzh.Decode( ARJ7,arj,h_Compsize,NULL,h_Origsize,WriteProc,this,true );
+			break;
+		default:
+			decOk = false;
 			break;
 		}
+		if( writeError ) decOk = false;
+		if( outCount!=h_Origsize || (crc^0xffffffff)!=h_FileCRC ) decOk = false;
+		
 
 		// 後処理
 		fclose( out );
+		out = NULL;
 
+		if( !decOk )
+		{
+			DeleteFile( name );
+			fclose( arj );
+			return false;
+		}
+		if( !SeekAfterData( dataPos ) )
+		{
+			fclose( arj );
+			return false;
+		}
 		kiutil::timeSet(name,(WORD)(h_TimeStamp>>16),(WORD)h_TimeStamp);
-		SetFileAttributes( name,h_Attrib );
+		SetFileAttributes( name,h_Attrib & (FILE_ATTRIBUTE_READONLY|FILE_ATTRIBUTE_HIDDEN|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_ARCHIVE) );
 	}
 
+	if( m_badHeader )
+	{
+		fclose( arj );
+		return false;
+	}
     fclose( arj );
 	return true;
 }
@@ -117,6 +159,7 @@ static DWORD fget_longword(FILE* f)
 
 #define BINARY_TYPE       0
 #define TEXT_TYPE         1
+#define DIR_TYPE          3
 
 #define COMMENT_MAX    2048
 #define FIRST_HDR_SIZE   30
@@ -132,29 +175,51 @@ static DWORD fget_longword(FILE* f)
 size_t CArjTool::fread_crc(void* p,size_t n,FILE* f)
 {
 	n = fread(p,1,n,f);
-	h_Origsize += n;
 	UpdateCRC( (BYTE*)p,n );
 	return n;
 }
 
 void CArjTool::fwrite_crc(BYTE* p,int n)
 {
+	if( n<=0 ) return;
 	UpdateCRC(p,n);
-	if( h_FileType==TEXT_TYPE )
-	{
-		while( --n )
-			putc(p[n],out);
-	}
-	else
-		fwrite( p,1,n,out );
+	outCount += (DWORD)n;
+	if( out && ::fwrite(p,1,(size_t)n,out)!=(size_t)n )
+		writeError = true;
+}
+
+void CArjTool::WriteProc( const unsigned char* p, unsigned int n, void* ctx )
+{
+	CArjTool* t = (CArjTool*)ctx;
+	if( !t || !t->out || n==0 ) return;
+	t->UpdateCRC( p, (int)n );
+	t->outCount += (DWORD)n;
+	if( ::fwrite( p,1,(size_t)n,t->out )!=(size_t)n )
+		t->writeError = true;
+}
+
+bool CArjTool::SkipCompressed()
+{
+	if( h_Compsize>0x7FFFFFFFUL )
+		return false;
+	return fseek( arj,(long)h_Compsize,SEEK_CUR )==0;
+}
+
+bool CArjTool::SeekAfterData( long start )
+{
+	if( start<0 || h_Compsize>0x7FFFFFFFUL )
+		return false;
+	if( (unsigned long)start > 0x7FFFFFFFUL-h_Compsize )
+		return false;
+	return fseek( arj, start+(long)h_Compsize, SEEK_SET )==0;
 }
 
 int CArjTool::FindHeader( const unsigned char* hdr, unsigned long siz )
 {
-	long last = ( siz-2-HEADERSIZE_MAX > 50000 ?
-					50000 : siz-2-HEADERSIZE_MAX );
-
-	for( long i=0; i<last; i++ )
+	if( siz<6 ) return -1;
+	unsigned long last = siz-4;
+	if( last>50000 ) last = 50000;
+	for( unsigned long i=0; i<last; i++ )
 	{
 		// Flag
 		if( hdr[i] != HEADER_ID_LO )
@@ -162,40 +227,60 @@ int CArjTool::FindHeader( const unsigned char* hdr, unsigned long siz )
 		if( hdr[i+1] != HEADER_ID_HI )
 			continue;
 		// Header_size
-		int hsiz = (hdr[i+2] + (hdr[i+3]<<8));
-		if( hsiz > HEADERSIZE_MAX )
+		unsigned long hsiz = (unsigned long)hdr[i+2] + ((unsigned long)hdr[i+3]<<8);
+		if( hsiz < FIRST_HDR_SIZE || hsiz > HEADERSIZE_MAX )
+			continue;
+		if( i+4+hsiz+4 > siz )
 			continue;
 		// Crc
 		crc = CRC_MASK;
-		UpdateCRC( hdr+(i+4),hsiz );
+		UpdateCRC( hdr+(i+4),(int)hsiz );
 		DWORD hcrc = (hdr[i+4+hsiz+0]
 				   + (hdr[i+4+hsiz+1]<<8)
 				   + (hdr[i+4+hsiz+2]<<16)
 				   + (hdr[i+4+hsiz+3]<<24));
 		if( (crc^CRC_MASK) == hcrc )
-			return i;
-    }
-    return -1;
+			return (int)i;
+	}
+	return -1;
 }
 
 bool CArjTool::ReadHeader()
 {
+	m_atEnd = false;
+	m_badHeader = false;
 	WORD header_id = fget_word(arj);
 	if( header_id!=HEADER_ID )
+	{
+		m_badHeader = true;
 		return false;
+	}
 
 	h_Size = fget_word(arj);
-    if( h_Size==0 )
+	if( h_Size==0 )
+	{
+		m_atEnd = true;
 		return false;
-    if( h_Size>HEADERSIZE_MAX )
+	}
+	if( h_Size<FIRST_HDR_SIZE || h_Size>HEADERSIZE_MAX )
+	{
+		m_badHeader = true;
 		return false;
+	}
 
 	BYTE header[HEADERSIZE_MAX],*ph=header;
-    crc = CRC_MASK;
-    fread_crc( header,h_Size,arj );
+	crc = CRC_MASK;
+	if( fread_crc( header,h_Size,arj )!=h_Size )
+	{
+		m_badHeader = true;
+		return false;
+	}
 	h_CRC = fget_crc(arj);
 	if( (crc^CRC_MASK)!=h_CRC )
+	{
+		m_badHeader = true;
 		return false;
+	}
 
 	h_1stSize = *(ph++);
 	h_ArjVer = *(ph++);
@@ -212,8 +297,23 @@ bool CArjTool::ReadHeader()
 	h_EntryPos = (ph[1]<<8)+ph[0];	ph+=2;
 	h_Attrib = (ph[1]<<8)+ph[0];	ph+=2;;
 	h_HostData = (ph[1]<<8)+ph[0];	ph+=2;;
-	
-	lstrcpyn( h_Filename,(char*)&header[h_1stSize],ARJ_FNAME_MAX );
+	if( h_1stSize<FIRST_HDR_SIZE || h_1stSize>=h_Size )
+	{
+		m_badHeader = true;
+		return false;
+	}
+	const BYTE* fn = header+h_1stSize;
+	DWORD avail = h_Size-h_1stSize;
+	const BYTE* nul = (const BYTE*)memchr( fn,0,(size_t)avail );
+	if( !nul )
+	{
+		m_badHeader = true;
+		return false;
+	}
+	unsigned long flen = (unsigned long)(nul-fn);
+	if( flen>=ARJ_FNAME_MAX ) flen = ARJ_FNAME_MAX-1;
+	memcpy( h_Filename,fn,flen );
+	h_Filename[flen] = 0;
 	if( h_OS != 0 && h_OS < 10 )//MSDOS/WIN95じゃなければASCII以外通さない。
 	{
 		char* pp=h_Filename;
@@ -223,8 +323,21 @@ bool CArjTool::ReadHeader()
 
 	// 拡張ヘッダ読み捨て
 	WORD extheadersize;
-	while( extheadersize=fget_word(arj) )
-		fseek( arj,extheadersize+4,SEEK_CUR );
+	int extguard = 0;
+	while( (extheadersize=fget_word(arj))!=0 )
+	{
+		if( extheadersize==0xFFFF || extheadersize>HEADERSIZE_MAX ||
+		    ++extguard>1024 )
+		{
+			m_badHeader = true;
+			return false;
+		}
+		if( fseek( arj,(long)extheadersize+4,SEEK_CUR )!=0 )
+		{
+			m_badHeader = true;
+			return false;
+		}
+	}
 
 	return true;
 }
@@ -235,9 +348,12 @@ bool CArjTool::IsValidFlags()
 		return false;
 	if( (h_Flags&0x01)!=0 )
 		return false;
-	if( h_Method<0 || h_Method>4 || (h_Method==4 && h_ArjVer==1) )
+	if( h_Method>4 && h_Method!=7 )
 		return false;
-	if( h_FileType!=BINARY_TYPE && h_FileType!=TEXT_TYPE )
+	if( h_Method==4 && h_ArjVer==1 )
+		return false;
+	if( h_FileType!=BINARY_TYPE && h_FileType!=TEXT_TYPE &&
+	    h_FileType!=DIR_TYPE )
 		return false;
 	return true;
 }
@@ -258,13 +374,23 @@ void CArjTool::fillbuf(int n)
 	while( n>bitcount )
 	{
 		bitbuf |= subbitbuf << (n -= bitcount);
-		if( h_Compsize!=0 )
+		if( m_compLeft!=0 )
 		{
-			h_Compsize--;
-			subbitbuf = (BYTE)getc(arj);
+			m_compLeft--;
+			int ch = getc(arj);
+			if( ch==EOF )
+			{
+				subbitbuf = 0;
+				if( ++zeroPad>64 ) inputOverrun = true;
+			}
+			else
+				subbitbuf = (BYTE)ch;
 		}
 		else
+		{
 			subbitbuf = 0;
+			if( ++zeroPad>64 ) inputOverrun = true;
+		}
 		bitcount = 8;
 	}
 	bitbuf |= subbitbuf >> (bitcount -= n);
@@ -323,21 +449,29 @@ short CArjTool::decode_len()
 	return c;
 }
 
-void CArjTool::Decode_f()
+bool CArjTool::Decode_f()
 {
 	BYTE* text = new BYTE[ARJ_DICSIZE];
+	if( !text ) return false;
+	memset( text,' ',ARJ_DICSIZE );
+	m_compLeft = h_Compsize;
+	inputOverrun = false;
+	zeroPad = 0;
 
 	init_getbits();
 	getlen = getbuf = 0;
 
 	short pos,i,j,c,r=0;
 	DWORD count=0;
-	while( count<h_Origsize )
+	bool ok = true;
+	while( count<h_Origsize && !inputOverrun && !writeError )
 	{
 		c = decode_len();
+		if( inputOverrun ) break;
 		if( c==0 )
 		{
 			GETBITS(c, 8);
+			if( inputOverrun ) break;
 			text[r] = (BYTE)c;
 			count++;
 			if( ++r>=ARJ_DICSIZE )
@@ -349,11 +483,17 @@ void CArjTool::Decode_f()
 		else
 		{
 			j = c - 1 + THRESHOLD;
+			if( (DWORD)j > h_Origsize-count )
+			{
+				ok = false;
+				break;
+			}
 			count += j;
 			pos = decode_ptr();
+			if( inputOverrun ) break;
 			if( (i=r-pos-1)<0 )
 				i += ARJ_DICSIZE;
-            while( j-->0 )
+			while( j-->0 )
 			{
 				text[r] = text[i];
 				if( ++r>=ARJ_DICSIZE )
@@ -366,8 +506,10 @@ void CArjTool::Decode_f()
 			}
 		}
 	}
-	if( r!=0 )
+	if( r!=0 && ok && !writeError )
 		fwrite_crc(text,r);
+	if( count!=h_Origsize || writeError ) ok = false;
 
 	delete [] text;
+	return ok;
 }
